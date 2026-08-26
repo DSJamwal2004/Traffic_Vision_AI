@@ -1,0 +1,920 @@
+[
+  {
+    "experiment_id": "persistence_target_speed_h15",
+    "model_name": "Persistence",
+    "target_name": "target_speed_h15",
+    "horizon_minutes": 15,
+    "target_type": "speed",
+    "train_metrics": {
+      "mae": 1.975,
+      "rmse": 4.098,
+      "r2": 0.8484,
+      "wape": 1.92
+    },
+    "val_metrics": {
+      "mae": 1.93,
+      "rmse": 4.169,
+      "r2": 0.8471,
+      "wape": 1.88
+    },
+    "test_metrics": {
+      "mae": 2.104,
+      "rmse": 4.481,
+      "r2": 0.8459,
+      "wape": 2.06
+    },
+    "train_time_sec": 0.0,
+    "inference_time_ms_per_1k": 0.006,
+    "hyperparameters": {}
+  },
+  {
+    "experiment_id": "seasonalprofile_target_speed_h15",
+    "model_name": "SeasonalProfile",
+    "target_name": "target_speed_h15",
+    "horizon_minutes": 15,
+    "target_type": "speed",
+    "train_metrics": {
+      "mae": 2.352,
+      "rmse": 5.077,
+      "r2": 0.7674,
+      "wape": 2.29
+    },
+    "val_metrics": {
+      "mae": 3.539,
+      "rmse": 8.216,
+      "r2": 0.4061,
+      "wape": 3.44
+    },
+    "test_metrics": {
+      "mae": 3.725,
+      "rmse": 8.42,
+      "r2": 0.4559,
+      "wape": 3.64
+    },
+    "train_time_sec": 0.41,
+    "inference_time_ms_per_1k": 0.482,
+    "hyperparameters": {}
+  },
+  {
+    "experiment_id": "ridge_target_speed_h15",
+    "model_name": "Ridge",
+    "target_name": "target_speed_h15",
+    "horizon_minutes": 15,
+    "target_type": "speed",
+    "train_metrics": {
+      "mae": 1.96,
+      "rmse": 3.916,
+      "r2": 0.8616,
+      "wape": 1.91
+    },
+    "val_metrics": {
+      "mae": 1.93,
+      "rmse": 3.998,
+      "r2": 0.8593,
+      "wape": 1.88
+    },
+    "test_metrics": {
+      "mae": 2.097,
+      "rmse": 4.314,
+      "r2": 0.8572,
+      "wape": 2.05
+    },
+    "train_time_sec": 0.32,
+    "inference_time_ms_per_1k": 0.261,
+    "hyperparameters": {
+      "alpha": 1.0
+    }
+  },
+  {
+    "experiment_id": "randomforest_target_speed_h15",
+    "model_name": "RandomForest",
+    "target_name": "target_speed_h15",
+    "horizon_minutes": 15,
+    "target_type": "speed",
+    "train_metrics": {
+      "mae": 1.405,
+      "rmse": 2.455,
+      "r2": 0.9456,
+      "wape": 1.37
+    },
+    "val_metrics": {
+      "mae": 1.781,
+      "rmse": 3.899,
+      "r2": 0.8662,
+      "wape": 1.73
+    },
+    "test_metrics": {
+      "mae": 1.92,
+      "rmse": 4.175,
+      "r2": 0.8663,
+      "wape": 1.88
+    },
+    "train_time_sec": 9.3,
+    "inference_time_ms_per_1k": 0.918,
+    "hyperparameters": {
+      "n_estimators": 50,
+      "max_depth": 16,
+      "max_features": "sqrt",
+      "random_state": 42
+    }
+  },
+  {
+    "experiment_id": "histgradientboosting_target_speed_h15",
+    "model_name": "HistGradientBoosting",
+    "target_name": "target_speed_h15",
+    "horizon_minutes": 15,
+    "target_type": "speed",
+    "train_metrics": {
+      "mae": 1.742,
+      "rmse": 3.425,
+      "r2": 0.8941,
+      "wape": 1.7
+    },
+    "val_metrics": {
+      "mae": 1.8,
+      "rmse": 3.848,
+      "r2": 0.8697,
+      "wape": 1.75
+    },
+    "test_metrics": {
+      "mae": 1.947,
+      "rmse": 4.145,
+      "r2": 0.8682,
+      "wape": 1.9
+    },
+    "train_time_sec": 4.4,
+    "inference_time_ms_per_1k": 2.226,
+    "hyperparameters": {
+      "max_iter": 100,
+      "learning_rate": 0.1,
+      "max_leaf_nodes": 31,
+      "min_samples_leaf": 20,
+      "random_state": 42
+    }
+  },
+  {
+    "experiment_id": "persistence_target_speed_h30",
+    "model_name": "Persistence",
+    "target_name": "target_speed_h30",
+    "horizon_minutes": 30,
+    "target_type": "speed",
+    "train_metrics": {
+      "mae": 2.548,
+      "rmse": 5.619,
+      "r2": 0.7128,
+      "wape": 2.48
+    },
+    "val_metrics": {
+      "mae": 2.509,
+      "rmse": 5.785,
+      "r2": 0.7062,
+      "wape": 2.44
+    },
+    "test_metrics": {
+      "mae": 2.743,
+      "rmse": 6.191,
+      "r2": 0.7055,
+      "wape": 2.68
+    },
+    "train_time_sec": 0.0,
+    "inference_time_ms_per_1k": 0.005,
+    "hyperparameters": {}
+  },
+  {
+    "experiment_id": "seasonalprofile_target_speed_h30",
+    "model_name": "SeasonalProfile",
+    "target_name": "target_speed_h30",
+    "horizon_minutes": 30,
+    "target_type": "speed",
+    "train_metrics": {
+      "mae": 2.395,
+      "rmse": 5.121,
+      "r2": 0.7615,
+      "wape": 2.33
+    },
+    "val_metrics": {
+      "mae": 3.563,
+      "rmse": 8.199,
+      "r2": 0.4098,
+      "wape": 3.47
+    },
+    "test_metrics": {
+      "mae": 3.731,
+      "rmse": 8.377,
+      "r2": 0.4607,
+      "wape": 3.65
+    },
+    "train_time_sec": 0.37,
+    "inference_time_ms_per_1k": 0.45,
+    "hyperparameters": {}
+  },
+  {
+    "experiment_id": "ridge_target_speed_h30",
+    "model_name": "Ridge",
+    "target_name": "target_speed_h30",
+    "horizon_minutes": 30,
+    "target_type": "speed",
+    "train_metrics": {
+      "mae": 2.547,
+      "rmse": 5.248,
+      "r2": 0.7495,
+      "wape": 2.48
+    },
+    "val_metrics": {
+      "mae": 2.545,
+      "rmse": 5.442,
+      "r2": 0.74,
+      "wape": 2.48
+    },
+    "test_metrics": {
+      "mae": 2.759,
+      "rmse": 5.842,
+      "r2": 0.7378,
+      "wape": 2.7
+    },
+    "train_time_sec": 0.27,
+    "inference_time_ms_per_1k": 0.25,
+    "hyperparameters": {
+      "alpha": 1.0
+    }
+  },
+  {
+    "experiment_id": "randomforest_target_speed_h30",
+    "model_name": "RandomForest",
+    "target_name": "target_speed_h30",
+    "horizon_minutes": 30,
+    "target_type": "speed",
+    "train_metrics": {
+      "mae": 1.704,
+      "rmse": 3.127,
+      "r2": 0.9111,
+      "wape": 1.66
+    },
+    "val_metrics": {
+      "mae": 2.257,
+      "rmse": 5.268,
+      "r2": 0.7563,
+      "wape": 2.2
+    },
+    "test_metrics": {
+      "mae": 2.425,
+      "rmse": 5.533,
+      "r2": 0.7648,
+      "wape": 2.37
+    },
+    "train_time_sec": 8.85,
+    "inference_time_ms_per_1k": 0.839,
+    "hyperparameters": {
+      "n_estimators": 50,
+      "max_depth": 16,
+      "max_features": "sqrt",
+      "random_state": 42
+    }
+  },
+  {
+    "experiment_id": "histgradientboosting_target_speed_h30",
+    "model_name": "HistGradientBoosting",
+    "target_name": "target_speed_h30",
+    "horizon_minutes": 30,
+    "target_type": "speed",
+    "train_metrics": {
+      "mae": 2.153,
+      "rmse": 4.387,
+      "r2": 0.8249,
+      "wape": 2.1
+    },
+    "val_metrics": {
+      "mae": 2.29,
+      "rmse": 5.211,
+      "r2": 0.7616,
+      "wape": 2.23
+    },
+    "test_metrics": {
+      "mae": 2.463,
+      "rmse": 5.49,
+      "r2": 0.7684,
+      "wape": 2.41
+    },
+    "train_time_sec": 2.6,
+    "inference_time_ms_per_1k": 2.309,
+    "hyperparameters": {
+      "max_iter": 100,
+      "learning_rate": 0.1,
+      "max_leaf_nodes": 31,
+      "min_samples_leaf": 20,
+      "random_state": 42
+    }
+  },
+  {
+    "experiment_id": "persistence_target_speed_h60",
+    "model_name": "Persistence",
+    "target_name": "target_speed_h60",
+    "horizon_minutes": 60,
+    "target_type": "speed",
+    "train_metrics": {
+      "mae": 3.274,
+      "rmse": 7.419,
+      "r2": 0.5023,
+      "wape": 3.19
+    },
+    "val_metrics": {
+      "mae": 3.268,
+      "rmse": 7.663,
+      "r2": 0.4866,
+      "wape": 3.18
+    },
+    "test_metrics": {
+      "mae": 3.595,
+      "rmse": 8.289,
+      "r2": 0.4704,
+      "wape": 3.51
+    },
+    "train_time_sec": 0.0,
+    "inference_time_ms_per_1k": 0.007,
+    "hyperparameters": {}
+  },
+  {
+    "experiment_id": "seasonalprofile_target_speed_h60",
+    "model_name": "SeasonalProfile",
+    "target_name": "target_speed_h60",
+    "horizon_minutes": 60,
+    "target_type": "speed",
+    "train_metrics": {
+      "mae": 2.345,
+      "rmse": 5.121,
+      "r2": 0.7629,
+      "wape": 2.28
+    },
+    "val_metrics": {
+      "mae": 3.513,
+      "rmse": 8.211,
+      "r2": 0.4105,
+      "wape": 3.42
+    },
+    "test_metrics": {
+      "mae": 3.679,
+      "rmse": 8.404,
+      "r2": 0.4556,
+      "wape": 3.6
+    },
+    "train_time_sec": 0.3,
+    "inference_time_ms_per_1k": 0.462,
+    "hyperparameters": {}
+  },
+  {
+    "experiment_id": "ridge_target_speed_h60",
+    "model_name": "Ridge",
+    "target_name": "target_speed_h60",
+    "horizon_minutes": 60,
+    "target_type": "speed",
+    "train_metrics": {
+      "mae": 3.306,
+      "rmse": 6.695,
+      "r2": 0.5947,
+      "wape": 3.22
+    },
+    "val_metrics": {
+      "mae": 3.342,
+      "rmse": 6.936,
+      "r2": 0.5794,
+      "wape": 3.25
+    },
+    "test_metrics": {
+      "mae": 3.627,
+      "rmse": 7.497,
+      "r2": 0.5668,
+      "wape": 3.54
+    },
+    "train_time_sec": 0.24,
+    "inference_time_ms_per_1k": 0.249,
+    "hyperparameters": {
+      "alpha": 1.0
+    }
+  },
+  {
+    "experiment_id": "randomforest_target_speed_h60",
+    "model_name": "RandomForest",
+    "target_name": "target_speed_h60",
+    "horizon_minutes": 60,
+    "target_type": "speed",
+    "train_metrics": {
+      "mae": 1.988,
+      "rmse": 3.81,
+      "r2": 0.8687,
+      "wape": 1.94
+    },
+    "val_metrics": {
+      "mae": 2.722,
+      "rmse": 6.401,
+      "r2": 0.6417,
+      "wape": 2.65
+    },
+    "test_metrics": {
+      "mae": 2.911,
+      "rmse": 6.741,
+      "r2": 0.6497,
+      "wape": 2.85
+    },
+    "train_time_sec": 8.7,
+    "inference_time_ms_per_1k": 0.777,
+    "hyperparameters": {
+      "n_estimators": 50,
+      "max_depth": 16,
+      "max_features": "sqrt",
+      "random_state": 42
+    }
+  },
+  {
+    "experiment_id": "histgradientboosting_target_speed_h60",
+    "model_name": "HistGradientBoosting",
+    "target_name": "target_speed_h60",
+    "horizon_minutes": 60,
+    "target_type": "speed",
+    "train_metrics": {
+      "mae": 2.6,
+      "rmse": 5.337,
+      "r2": 0.7425,
+      "wape": 2.53
+    },
+    "val_metrics": {
+      "mae": 2.793,
+      "rmse": 6.314,
+      "r2": 0.6514,
+      "wape": 2.72
+    },
+    "test_metrics": {
+      "mae": 2.99,
+      "rmse": 6.655,
+      "r2": 0.6586,
+      "wape": 2.92
+    },
+    "train_time_sec": 2.56,
+    "inference_time_ms_per_1k": 2.154,
+    "hyperparameters": {
+      "max_iter": 100,
+      "learning_rate": 0.1,
+      "max_leaf_nodes": 31,
+      "min_samples_leaf": 20,
+      "random_state": 42
+    }
+  },
+  {
+    "experiment_id": "persistence_target_volume_h15",
+    "model_name": "Persistence",
+    "target_name": "target_volume_h15",
+    "horizon_minutes": 15,
+    "target_type": "volume",
+    "train_metrics": {
+      "mae": 20.208,
+      "rmse": 31.628,
+      "r2": 0.953,
+      "wape": 8.77
+    },
+    "val_metrics": {
+      "mae": 19.207,
+      "rmse": 29.676,
+      "r2": 0.9589,
+      "wape": 8.29
+    },
+    "test_metrics": {
+      "mae": 19.89,
+      "rmse": 30.422,
+      "r2": 0.9576,
+      "wape": 8.56
+    },
+    "train_time_sec": 0.0,
+    "inference_time_ms_per_1k": 0.005,
+    "hyperparameters": {}
+  },
+  {
+    "experiment_id": "seasonalprofile_target_volume_h15",
+    "model_name": "SeasonalProfile",
+    "target_name": "target_volume_h15",
+    "horizon_minutes": 15,
+    "target_type": "volume",
+    "train_metrics": {
+      "mae": 20.401,
+      "rmse": 33.617,
+      "r2": 0.9469,
+      "wape": 8.86
+    },
+    "val_metrics": {
+      "mae": 27.779,
+      "rmse": 48.117,
+      "r2": 0.8919,
+      "wape": 11.99
+    },
+    "test_metrics": {
+      "mae": 26.777,
+      "rmse": 43.184,
+      "r2": 0.9145,
+      "wape": 11.53
+    },
+    "train_time_sec": 0.28,
+    "inference_time_ms_per_1k": 0.434,
+    "hyperparameters": {}
+  },
+  {
+    "experiment_id": "ridge_target_volume_h15",
+    "model_name": "Ridge",
+    "target_name": "target_volume_h15",
+    "horizon_minutes": 15,
+    "target_type": "volume",
+    "train_metrics": {
+      "mae": 17.958,
+      "rmse": 28.209,
+      "r2": 0.9626,
+      "wape": 7.8
+    },
+    "val_metrics": {
+      "mae": 17.122,
+      "rmse": 26.58,
+      "r2": 0.967,
+      "wape": 7.39
+    },
+    "test_metrics": {
+      "mae": 17.688,
+      "rmse": 27.237,
+      "r2": 0.966,
+      "wape": 7.61
+    },
+    "train_time_sec": 0.23,
+    "inference_time_ms_per_1k": 0.254,
+    "hyperparameters": {
+      "alpha": 1.0
+    }
+  },
+  {
+    "experiment_id": "randomforest_target_volume_h15",
+    "model_name": "RandomForest",
+    "target_name": "target_volume_h15",
+    "horizon_minutes": 15,
+    "target_type": "volume",
+    "train_metrics": {
+      "mae": 12.097,
+      "rmse": 18.305,
+      "r2": 0.9843,
+      "wape": 5.25
+    },
+    "val_metrics": {
+      "mae": 14.67,
+      "rmse": 24.146,
+      "r2": 0.9728,
+      "wape": 6.33
+    },
+    "test_metrics": {
+      "mae": 14.989,
+      "rmse": 24.312,
+      "r2": 0.9729,
+      "wape": 6.45
+    },
+    "train_time_sec": 7.9,
+    "inference_time_ms_per_1k": 1.008,
+    "hyperparameters": {
+      "n_estimators": 50,
+      "max_depth": 16,
+      "max_features": "sqrt",
+      "random_state": 42
+    }
+  },
+  {
+    "experiment_id": "histgradientboosting_target_volume_h15",
+    "model_name": "HistGradientBoosting",
+    "target_name": "target_volume_h15",
+    "horizon_minutes": 15,
+    "target_type": "volume",
+    "train_metrics": {
+      "mae": 15.505,
+      "rmse": 24.446,
+      "r2": 0.9719,
+      "wape": 6.73
+    },
+    "val_metrics": {
+      "mae": 15.112,
+      "rmse": 24.0,
+      "r2": 0.9731,
+      "wape": 6.52
+    },
+    "test_metrics": {
+      "mae": 15.467,
+      "rmse": 24.226,
+      "r2": 0.9731,
+      "wape": 6.66
+    },
+    "train_time_sec": 2.7,
+    "inference_time_ms_per_1k": 2.271,
+    "hyperparameters": {
+      "max_iter": 100,
+      "learning_rate": 0.1,
+      "max_leaf_nodes": 31,
+      "min_samples_leaf": 20,
+      "random_state": 42
+    }
+  },
+  {
+    "experiment_id": "persistence_target_volume_h30",
+    "model_name": "Persistence",
+    "target_name": "target_volume_h30",
+    "horizon_minutes": 30,
+    "target_type": "volume",
+    "train_metrics": {
+      "mae": 24.826,
+      "rmse": 38.31,
+      "r2": 0.931,
+      "wape": 10.78
+    },
+    "val_metrics": {
+      "mae": 23.786,
+      "rmse": 36.418,
+      "r2": 0.9381,
+      "wape": 10.27
+    },
+    "test_metrics": {
+      "mae": 24.748,
+      "rmse": 37.6,
+      "r2": 0.9352,
+      "wape": 10.66
+    },
+    "train_time_sec": 0.0,
+    "inference_time_ms_per_1k": 0.006,
+    "hyperparameters": {}
+  },
+  {
+    "experiment_id": "seasonalprofile_target_volume_h30",
+    "model_name": "SeasonalProfile",
+    "target_name": "target_volume_h30",
+    "horizon_minutes": 30,
+    "target_type": "volume",
+    "train_metrics": {
+      "mae": 20.202,
+      "rmse": 33.463,
+      "r2": 0.9474,
+      "wape": 8.77
+    },
+    "val_metrics": {
+      "mae": 27.536,
+      "rmse": 47.91,
+      "r2": 0.8929,
+      "wape": 11.89
+    },
+    "test_metrics": {
+      "mae": 26.469,
+      "rmse": 42.908,
+      "r2": 0.9155,
+      "wape": 11.41
+    },
+    "train_time_sec": 0.29,
+    "inference_time_ms_per_1k": 0.438,
+    "hyperparameters": {}
+  },
+  {
+    "experiment_id": "ridge_target_volume_h30",
+    "model_name": "Ridge",
+    "target_name": "target_volume_h30",
+    "horizon_minutes": 30,
+    "target_type": "volume",
+    "train_metrics": {
+      "mae": 21.441,
+      "rmse": 33.473,
+      "r2": 0.9473,
+      "wape": 9.31
+    },
+    "val_metrics": {
+      "mae": 20.564,
+      "rmse": 31.792,
+      "r2": 0.9528,
+      "wape": 8.88
+    },
+    "test_metrics": {
+      "mae": 21.293,
+      "rmse": 32.822,
+      "r2": 0.9506,
+      "wape": 9.17
+    },
+    "train_time_sec": 0.22,
+    "inference_time_ms_per_1k": 0.238,
+    "hyperparameters": {
+      "alpha": 1.0
+    }
+  },
+  {
+    "experiment_id": "randomforest_target_volume_h30",
+    "model_name": "RandomForest",
+    "target_name": "target_volume_h30",
+    "horizon_minutes": 30,
+    "target_type": "volume",
+    "train_metrics": {
+      "mae": 13.079,
+      "rmse": 20.053,
+      "r2": 0.9811,
+      "wape": 5.68
+    },
+    "val_metrics": {
+      "mae": 16.206,
+      "rmse": 27.002,
+      "r2": 0.966,
+      "wape": 6.99
+    },
+    "test_metrics": {
+      "mae": 16.551,
+      "rmse": 27.149,
+      "r2": 0.9662,
+      "wape": 7.13
+    },
+    "train_time_sec": 7.86,
+    "inference_time_ms_per_1k": 0.969,
+    "hyperparameters": {
+      "n_estimators": 50,
+      "max_depth": 16,
+      "max_features": "sqrt",
+      "random_state": 42
+    }
+  },
+  {
+    "experiment_id": "histgradientboosting_target_volume_h30",
+    "model_name": "HistGradientBoosting",
+    "target_name": "target_volume_h30",
+    "horizon_minutes": 30,
+    "target_type": "volume",
+    "train_metrics": {
+      "mae": 17.223,
+      "rmse": 27.285,
+      "r2": 0.965,
+      "wape": 7.48
+    },
+    "val_metrics": {
+      "mae": 16.864,
+      "rmse": 26.909,
+      "r2": 0.9662,
+      "wape": 7.28
+    },
+    "test_metrics": {
+      "mae": 17.238,
+      "rmse": 27.084,
+      "r2": 0.9664,
+      "wape": 7.43
+    },
+    "train_time_sec": 2.69,
+    "inference_time_ms_per_1k": 2.231,
+    "hyperparameters": {
+      "max_iter": 100,
+      "learning_rate": 0.1,
+      "max_leaf_nodes": 31,
+      "min_samples_leaf": 20,
+      "random_state": 42
+    }
+  },
+  {
+    "experiment_id": "persistence_target_volume_h60",
+    "model_name": "Persistence",
+    "target_name": "target_volume_h60",
+    "horizon_minutes": 60,
+    "target_type": "volume",
+    "train_metrics": {
+      "mae": 34.74,
+      "rmse": 51.349,
+      "r2": 0.8762,
+      "wape": 15.07
+    },
+    "val_metrics": {
+      "mae": 33.788,
+      "rmse": 49.77,
+      "r2": 0.8846,
+      "wape": 14.58
+    },
+    "test_metrics": {
+      "mae": 35.558,
+      "rmse": 52.008,
+      "r2": 0.8757,
+      "wape": 15.36
+    },
+    "train_time_sec": 0.0,
+    "inference_time_ms_per_1k": 0.005,
+    "hyperparameters": {}
+  },
+  {
+    "experiment_id": "seasonalprofile_target_volume_h60",
+    "model_name": "SeasonalProfile",
+    "target_name": "target_volume_h60",
+    "horizon_minutes": 60,
+    "target_type": "volume",
+    "train_metrics": {
+      "mae": 20.99,
+      "rmse": 34.341,
+      "r2": 0.9446,
+      "wape": 9.1
+    },
+    "val_metrics": {
+      "mae": 28.181,
+      "rmse": 48.429,
+      "r2": 0.8907,
+      "wape": 12.16
+    },
+    "test_metrics": {
+      "mae": 27.085,
+      "rmse": 43.668,
+      "r2": 0.9124,
+      "wape": 11.7
+    },
+    "train_time_sec": 0.29,
+    "inference_time_ms_per_1k": 0.443,
+    "hyperparameters": {}
+  },
+  {
+    "experiment_id": "ridge_target_volume_h60",
+    "model_name": "Ridge",
+    "target_name": "target_volume_h60",
+    "horizon_minutes": 60,
+    "target_type": "volume",
+    "train_metrics": {
+      "mae": 28.532,
+      "rmse": 42.911,
+      "r2": 0.9136,
+      "wape": 12.37
+    },
+    "val_metrics": {
+      "mae": 27.607,
+      "rmse": 41.234,
+      "r2": 0.9208,
+      "wape": 11.91
+    },
+    "test_metrics": {
+      "mae": 28.558,
+      "rmse": 42.772,
+      "r2": 0.916,
+      "wape": 12.33
+    },
+    "train_time_sec": 0.22,
+    "inference_time_ms_per_1k": 0.234,
+    "hyperparameters": {
+      "alpha": 1.0
+    }
+  },
+  {
+    "experiment_id": "randomforest_target_volume_h60",
+    "model_name": "RandomForest",
+    "target_name": "target_volume_h60",
+    "horizon_minutes": 60,
+    "target_type": "volume",
+    "train_metrics": {
+      "mae": 14.582,
+      "rmse": 22.421,
+      "r2": 0.9764,
+      "wape": 6.32
+    },
+    "val_metrics": {
+      "mae": 18.668,
+      "rmse": 30.971,
+      "r2": 0.9553,
+      "wape": 8.05
+    },
+    "test_metrics": {
+      "mae": 19.073,
+      "rmse": 31.111,
+      "r2": 0.9555,
+      "wape": 8.24
+    },
+    "train_time_sec": 7.89,
+    "inference_time_ms_per_1k": 0.895,
+    "hyperparameters": {
+      "n_estimators": 50,
+      "max_depth": 16,
+      "max_features": "sqrt",
+      "random_state": 42
+    }
+  },
+  {
+    "experiment_id": "histgradientboosting_target_volume_h60",
+    "model_name": "HistGradientBoosting",
+    "target_name": "target_volume_h60",
+    "horizon_minutes": 60,
+    "target_type": "volume",
+    "train_metrics": {
+      "mae": 20.133,
+      "rmse": 31.472,
+      "r2": 0.9535,
+      "wape": 8.73
+    },
+    "val_metrics": {
+      "mae": 19.817,
+      "rmse": 31.231,
+      "r2": 0.9545,
+      "wape": 8.55
+    },
+    "test_metrics": {
+      "mae": 20.316,
+      "rmse": 31.467,
+      "r2": 0.9545,
+      "wape": 8.77
+    },
+    "train_time_sec": 2.68,
+    "inference_time_ms_per_1k": 2.239,
+    "hyperparameters": {
+      "max_iter": 100,
+      "learning_rate": 0.1,
+      "max_leaf_nodes": 31,
+      "min_samples_leaf": 20,
+      "random_state": 42
+    }
+  }
+]
