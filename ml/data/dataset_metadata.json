@@ -1,0 +1,38 @@
+{
+  "dataset_name": "PEMS08",
+  "num_timestamps": 17856,
+  "num_segments": 170,
+  "total_records": 3035520,
+  "start_time": "2016-07-01T00:00:00Z",
+  "end_time": "2016-08-31T23:55:00Z",
+  "sampling_interval_minutes": 5,
+  "columns": [
+    "timestamp",
+    "segment_id",
+    "average_speed_kmh",
+    "vehicle_count",
+    "occupancy_percent"
+  ],
+  "missing_values_count": 0,
+  "duplicate_records_count": 0,
+  "statistics": {
+    "speed_kmh": {
+      "min": 4.83,
+      "max": 132.45,
+      "mean": 102.62,
+      "unit": "km/h"
+    },
+    "volume_count": {
+      "min": 0.0,
+      "max": 1147.0,
+      "mean": 230.7,
+      "unit": "vehicles_per_5min"
+    },
+    "occupancy_percent": {
+      "min": 0.0,
+      "max": 89.55,
+      "mean": 6.51,
+      "unit": "percent"
+    }
+  }
+}

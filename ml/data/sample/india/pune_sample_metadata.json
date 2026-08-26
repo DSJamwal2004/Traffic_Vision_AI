@@ -1,0 +1,27 @@
+{
+  "dataset_name": "Pune Heterogeneous Traffic Sample",
+  "source_doi": "10.17632/xnf2k6n288.1",
+  "total_sample_records": 1000,
+  "date": "2023-01-11",
+  "locations_included": [
+    "AlankarChowk_a2",
+    "AlankarChowk_a3",
+    "JehangirChowk_j1",
+    "JehangirChowk_j2"
+  ],
+  "vehicle_classes": [
+    "all",
+    "car",
+    "motorbike",
+    "bus",
+    "truck"
+  ],
+  "directions": [
+    "UP",
+    "DOWN",
+    "LEFT",
+    "RIGHT"
+  ],
+  "sampling_interval_minutes": 5,
+  "license": "CC BY 4.0"
+}

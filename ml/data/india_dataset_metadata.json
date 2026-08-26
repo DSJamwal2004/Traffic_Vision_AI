@@ -1,0 +1,70 @@
+{
+  "dataset_name": "Pune Heterogeneous Traffic Count Dataset (Jan 2023)",
+  "doi": "10.17632/xnf2k6n288.1",
+  "country": "India",
+  "city": "Pune, Maharashtra",
+  "intersections": [
+    "Alankar Chowk",
+    "Jehangir Chowk",
+    "RTO Chowk"
+  ],
+  "approaches_count": 8,
+  "date_range": "2023-01-11 to 2023-01-18 (8 days)",
+  "sampling_interval_minutes": 5,
+  "variables_available": [
+    "vehicle_count",
+    "vehicle_class",
+    "direction"
+  ],
+  "variables_unavailable": [
+    "average_speed_kmh",
+    "occupancy_percent"
+  ],
+  "vehicle_classes": [
+    "motorbike (two-wheeler)",
+    "car",
+    "bus",
+    "truck"
+  ],
+  "directions": [
+    "UP",
+    "DOWN",
+    "LEFT",
+    "RIGHT",
+    "ALL"
+  ],
+  "license": "Creative Commons Attribution 4.0 International (CC BY 4.0)",
+  "data_source_provider": "Traffic Police Commissioner, Pune & COEP Technological University",
+  "raw_files": {
+    "traffic.zip": {
+      "sha256": "648e9c33dfa8feeb48c8f3d25abff7625c8c69e117324cdf20254c566ccd03c4",
+      "size_bytes": 15582506
+    },
+    "data_dictionary.csv": {
+      "sha256": "5205af4d4959a2cb1864663d06cff8be0a56be599922e53513dd5b9c51ea3ddc"
+    }
+  },
+  "summary_statistics": {
+    "total_raw_rows": 57934006,
+    "total_vehicles_counted": 44802350842,
+    "vehicle_class_distribution": {
+      "car": 47.58,
+      "motorbike_2w": 39.98,
+      "truck": 8.1,
+      "bus": 4.34
+    },
+    "sampling_interval_minutes": 5,
+    "total_locations": 8,
+    "date_range": "2023-01-11 to 2023-01-18",
+    "metric_definition": "Instantaneous vehicle-frame detections sampled at 25 Hz",
+    "total_frame_detections_25hz": 44802350842
+  },
+  "observation_unit": "frame_level_directional_detection (25 fps)",
+  "recording_schedule": "Morning peak window (09:00:00 to 12:00:00 UTC/IST) across 8 days (Jan 11-18, 2023)",
+  "coverage_statistics": {
+    "daily_session_duration_hours": 3.0,
+    "five_minute_buckets_per_approach_day": 37,
+    "total_five_minute_approach_intervals": 2368,
+    "frame_rate_fps": 25
+  }
+}

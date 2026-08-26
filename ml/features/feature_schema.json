@@ -1,0 +1,469 @@
+{
+  "sampling_interval_minutes": 5,
+  "default_lookback_minutes": 60,
+  "default_lookback_steps": 12,
+  "forecasting_horizons_minutes": [
+    15,
+    30,
+    60
+  ],
+  "forecasting_horizons_steps": {
+    "h15": 3,
+    "h30": 6,
+    "h60": 12
+  },
+  "num_features": 44,
+  "num_targets": 6,
+  "target_names": [
+    "target_speed_h15",
+    "target_speed_h30",
+    "target_speed_h60",
+    "target_volume_h15",
+    "target_volume_h30",
+    "target_volume_h60"
+  ],
+  "feature_names": [
+    "segment_id",
+    "speed_t0",
+    "speed_t_minus_5m",
+    "speed_t_minus_10m",
+    "speed_t_minus_15m",
+    "speed_t_minus_30m",
+    "speed_t_minus_60m",
+    "volume_t0",
+    "volume_t_minus_5m",
+    "volume_t_minus_10m",
+    "volume_t_minus_15m",
+    "volume_t_minus_30m",
+    "volume_t_minus_60m",
+    "occupancy_t0",
+    "occupancy_t_minus_5m",
+    "occupancy_t_minus_15m",
+    "occupancy_t_minus_30m",
+    "occupancy_t_minus_60m",
+    "speed_mean_15m",
+    "speed_mean_30m",
+    "speed_mean_60m",
+    "speed_std_30m",
+    "speed_std_60m",
+    "speed_min_30m",
+    "speed_max_30m",
+    "volume_mean_15m",
+    "volume_mean_30m",
+    "volume_mean_60m",
+    "volume_std_30m",
+    "volume_std_60m",
+    "volume_min_30m",
+    "volume_max_30m",
+    "speed_delta_15m",
+    "speed_delta_30m",
+    "volume_delta_15m",
+    "volume_delta_30m",
+    "hour_of_day",
+    "day_of_week",
+    "is_weekend",
+    "is_rush_hour",
+    "sin_hour",
+    "cos_hour",
+    "sin_dow",
+    "cos_dow"
+  ],
+  "features": [
+    {
+      "name": "segment_id",
+      "dtype": "int32",
+      "category": "spatial",
+      "source_field": "segment_id",
+      "lag_or_window": "current",
+      "description": "Detector station / road segment integer identifier",
+      "required": true
+    },
+    {
+      "name": "speed_t0",
+      "dtype": "float32",
+      "category": "lag",
+      "source_field": "speed",
+      "lag_or_window": "t0",
+      "description": "Speed at cutoff t0 (km/h)",
+      "required": true
+    },
+    {
+      "name": "speed_t_minus_5m",
+      "dtype": "float32",
+      "category": "lag",
+      "source_field": "speed",
+      "lag_or_window": "t-5m",
+      "description": "Speed 1 step prior (km/h)",
+      "required": true
+    },
+    {
+      "name": "speed_t_minus_10m",
+      "dtype": "float32",
+      "category": "lag",
+      "source_field": "speed",
+      "lag_or_window": "t-10m",
+      "description": "Speed 2 steps prior (km/h)",
+      "required": true
+    },
+    {
+      "name": "speed_t_minus_15m",
+      "dtype": "float32",
+      "category": "lag",
+      "source_field": "speed",
+      "lag_or_window": "t-15m",
+      "description": "Speed 3 steps prior (km/h)",
+      "required": true
+    },
+    {
+      "name": "speed_t_minus_30m",
+      "dtype": "float32",
+      "category": "lag",
+      "source_field": "speed",
+      "lag_or_window": "t-30m",
+      "description": "Speed 6 steps prior (km/h)",
+      "required": true
+    },
+    {
+      "name": "speed_t_minus_60m",
+      "dtype": "float32",
+      "category": "lag",
+      "source_field": "speed",
+      "lag_or_window": "t-60m",
+      "description": "Speed 12 steps prior (km/h)",
+      "required": true
+    },
+    {
+      "name": "volume_t0",
+      "dtype": "float32",
+      "category": "lag",
+      "source_field": "volume",
+      "lag_or_window": "t0",
+      "description": "Vehicle volume flow count at cutoff t0",
+      "required": true
+    },
+    {
+      "name": "volume_t_minus_5m",
+      "dtype": "float32",
+      "category": "lag",
+      "source_field": "volume",
+      "lag_or_window": "t-5m",
+      "description": "Vehicle volume flow 1 step prior",
+      "required": true
+    },
+    {
+      "name": "volume_t_minus_10m",
+      "dtype": "float32",
+      "category": "lag",
+      "source_field": "volume",
+      "lag_or_window": "t-10m",
+      "description": "Vehicle volume flow 2 steps prior",
+      "required": true
+    },
+    {
+      "name": "volume_t_minus_15m",
+      "dtype": "float32",
+      "category": "lag",
+      "source_field": "volume",
+      "lag_or_window": "t-15m",
+      "description": "Vehicle volume flow 3 steps prior",
+      "required": true
+    },
+    {
+      "name": "volume_t_minus_30m",
+      "dtype": "float32",
+      "category": "lag",
+      "source_field": "volume",
+      "lag_or_window": "t-30m",
+      "description": "Vehicle volume flow 6 steps prior",
+      "required": true
+    },
+    {
+      "name": "volume_t_minus_60m",
+      "dtype": "float32",
+      "category": "lag",
+      "source_field": "volume",
+      "lag_or_window": "t-60m",
+      "description": "Vehicle volume flow 12 steps prior",
+      "required": true
+    },
+    {
+      "name": "occupancy_t0",
+      "dtype": "float32",
+      "category": "lag",
+      "source_field": "occupancy",
+      "lag_or_window": "t0",
+      "description": "Road occupancy percentage at cutoff t0",
+      "required": true
+    },
+    {
+      "name": "occupancy_t_minus_5m",
+      "dtype": "float32",
+      "category": "lag",
+      "source_field": "occupancy",
+      "lag_or_window": "t-5m",
+      "description": "Road occupancy percentage 1 step prior",
+      "required": true
+    },
+    {
+      "name": "occupancy_t_minus_15m",
+      "dtype": "float32",
+      "category": "lag",
+      "source_field": "occupancy",
+      "lag_or_window": "t-15m",
+      "description": "Road occupancy percentage 3 steps prior",
+      "required": true
+    },
+    {
+      "name": "occupancy_t_minus_30m",
+      "dtype": "float32",
+      "category": "lag",
+      "source_field": "occupancy",
+      "lag_or_window": "t-30m",
+      "description": "Road occupancy percentage 6 steps prior",
+      "required": true
+    },
+    {
+      "name": "occupancy_t_minus_60m",
+      "dtype": "float32",
+      "category": "lag",
+      "source_field": "occupancy",
+      "lag_or_window": "t-60m",
+      "description": "Road occupancy percentage 12 steps prior",
+      "required": true
+    },
+    {
+      "name": "speed_mean_15m",
+      "dtype": "float32",
+      "category": "rolling",
+      "source_field": "speed",
+      "lag_or_window": "15m",
+      "description": "Mean speed over prior 15 minutes (t-2 to t0)",
+      "required": true
+    },
+    {
+      "name": "speed_mean_30m",
+      "dtype": "float32",
+      "category": "rolling",
+      "source_field": "speed",
+      "lag_or_window": "30m",
+      "description": "Mean speed over prior 30 minutes (t-5 to t0)",
+      "required": true
+    },
+    {
+      "name": "speed_mean_60m",
+      "dtype": "float32",
+      "category": "rolling",
+      "source_field": "speed",
+      "lag_or_window": "60m",
+      "description": "Mean speed over prior 60 minutes (t-11 to t0)",
+      "required": true
+    },
+    {
+      "name": "speed_std_30m",
+      "dtype": "float32",
+      "category": "rolling",
+      "source_field": "speed",
+      "lag_or_window": "30m",
+      "description": "Standard deviation of speed over prior 30 minutes",
+      "required": true
+    },
+    {
+      "name": "speed_std_60m",
+      "dtype": "float32",
+      "category": "rolling",
+      "source_field": "speed",
+      "lag_or_window": "60m",
+      "description": "Standard deviation of speed over prior 60 minutes",
+      "required": true
+    },
+    {
+      "name": "speed_min_30m",
+      "dtype": "float32",
+      "category": "rolling",
+      "source_field": "speed",
+      "lag_or_window": "30m",
+      "description": "Minimum speed over prior 30 minutes",
+      "required": true
+    },
+    {
+      "name": "speed_max_30m",
+      "dtype": "float32",
+      "category": "rolling",
+      "source_field": "speed",
+      "lag_or_window": "30m",
+      "description": "Maximum speed over prior 30 minutes",
+      "required": true
+    },
+    {
+      "name": "volume_mean_15m",
+      "dtype": "float32",
+      "category": "rolling",
+      "source_field": "volume",
+      "lag_or_window": "15m",
+      "description": "Mean volume over prior 15 minutes",
+      "required": true
+    },
+    {
+      "name": "volume_mean_30m",
+      "dtype": "float32",
+      "category": "rolling",
+      "source_field": "volume",
+      "lag_or_window": "30m",
+      "description": "Mean volume over prior 30 minutes",
+      "required": true
+    },
+    {
+      "name": "volume_mean_60m",
+      "dtype": "float32",
+      "category": "rolling",
+      "source_field": "volume",
+      "lag_or_window": "60m",
+      "description": "Mean volume over prior 60 minutes",
+      "required": true
+    },
+    {
+      "name": "volume_std_30m",
+      "dtype": "float32",
+      "category": "rolling",
+      "source_field": "volume",
+      "lag_or_window": "30m",
+      "description": "Standard deviation of volume over prior 30 minutes",
+      "required": true
+    },
+    {
+      "name": "volume_std_60m",
+      "dtype": "float32",
+      "category": "rolling",
+      "source_field": "volume",
+      "lag_or_window": "60m",
+      "description": "Standard deviation of volume over prior 60 minutes",
+      "required": true
+    },
+    {
+      "name": "volume_min_30m",
+      "dtype": "float32",
+      "category": "rolling",
+      "source_field": "volume",
+      "lag_or_window": "30m",
+      "description": "Minimum volume over prior 30 minutes",
+      "required": true
+    },
+    {
+      "name": "volume_max_30m",
+      "dtype": "float32",
+      "category": "rolling",
+      "source_field": "volume",
+      "lag_or_window": "30m",
+      "description": "Maximum volume over prior 30 minutes",
+      "required": true
+    },
+    {
+      "name": "speed_delta_15m",
+      "dtype": "float32",
+      "category": "trend",
+      "source_field": "speed",
+      "lag_or_window": "15m",
+      "description": "Speed difference (speed_t0 - speed_t-15m)",
+      "required": true
+    },
+    {
+      "name": "speed_delta_30m",
+      "dtype": "float32",
+      "category": "trend",
+      "source_field": "speed",
+      "lag_or_window": "30m",
+      "description": "Speed difference (speed_t0 - speed_t-30m)",
+      "required": true
+    },
+    {
+      "name": "volume_delta_15m",
+      "dtype": "float32",
+      "category": "trend",
+      "source_field": "volume",
+      "lag_or_window": "15m",
+      "description": "Volume difference (volume_t0 - volume_t-15m)",
+      "required": true
+    },
+    {
+      "name": "volume_delta_30m",
+      "dtype": "float32",
+      "category": "trend",
+      "source_field": "volume",
+      "lag_or_window": "30m",
+      "description": "Volume difference (volume_t0 - volume_t-30m)",
+      "required": true
+    },
+    {
+      "name": "hour_of_day",
+      "dtype": "int32",
+      "category": "calendar",
+      "source_field": "timestamp",
+      "lag_or_window": "current",
+      "description": "Hour of day (0-23) at cutoff t0",
+      "required": true
+    },
+    {
+      "name": "day_of_week",
+      "dtype": "int32",
+      "category": "calendar",
+      "source_field": "timestamp",
+      "lag_or_window": "current",
+      "description": "Day of week (0=Mon, 6=Sun) at cutoff t0",
+      "required": true
+    },
+    {
+      "name": "is_weekend",
+      "dtype": "int32",
+      "category": "calendar",
+      "source_field": "timestamp",
+      "lag_or_window": "current",
+      "description": "Binary indicator (1 if Sat/Sun, else 0)",
+      "required": true
+    },
+    {
+      "name": "is_rush_hour",
+      "dtype": "int32",
+      "category": "calendar",
+      "source_field": "timestamp",
+      "lag_or_window": "current",
+      "description": "Binary indicator for peak traffic hours",
+      "required": true
+    },
+    {
+      "name": "sin_hour",
+      "dtype": "float32",
+      "category": "cyclical",
+      "source_field": "timestamp",
+      "lag_or_window": "current",
+      "description": "Sine encoded hour of day",
+      "required": true
+    },
+    {
+      "name": "cos_hour",
+      "dtype": "float32",
+      "category": "cyclical",
+      "source_field": "timestamp",
+      "lag_or_window": "current",
+      "description": "Cosine encoded hour of day",
+      "required": true
+    },
+    {
+      "name": "sin_dow",
+      "dtype": "float32",
+      "category": "cyclical",
+      "source_field": "timestamp",
+      "lag_or_window": "current",
+      "description": "Sine encoded day of week",
+      "required": true
+    },
+    {
+      "name": "cos_dow",
+      "dtype": "float32",
+      "category": "cyclical",
+      "source_field": "timestamp",
+      "lag_or_window": "current",
+      "description": "Cosine encoded day of week",
+      "required": true
+    }
+  ]
+}
