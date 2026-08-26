@@ -1,0 +1,67 @@
+# ─── Environment & Secrets ───────────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+
+# ─── Python & Virtual Environments ───────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+.venv/
+.venv*/
+venv/
+ENV/
+env/
+dist/
+build/
+*.egg-info/
+.eggs/
+wheels/
+*.whl
+
+# ─── Testing & Code Quality ──────────────────────────────────────────────────
+.pytest_cache/
+.coverage
+htmlcov/
+.tox/
+.ruff_cache/
+.mypy_cache/
+
+# ─── Node / Frontend ─────────────────────────────────────────────────────────
+node_modules/
+.next/
+out/
+.nuxt/
+dist-ssr/
+
+# ─── Machine Learning & Data Caches ──────────────────────────────────────────
+ml/data/raw/*
+!ml/data/raw/.gitkeep
+ml/data/processed/*
+!ml/data/processed/.gitkeep
+ml/artifacts/*.joblib
+ml/artifacts/*.pkl
+ml/artifacts/*.onnx
+ml/artifacts/*.pt
+ml/artifacts/*.h5
+!ml/artifacts/.gitkeep
+*.wandb/
+.neptune/
+
+# ─── IDE & OS Specific ───────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ─── Logs & Databases ────────────────────────────────────────────────────────
+*.log
+logs/
+*.sqlite
+*.db
+pgdata/
