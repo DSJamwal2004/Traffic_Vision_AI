@@ -36,7 +36,7 @@ The Pune dataset exhibits distinct traffic dynamics that differ markedly from st
 | **Observed Variables** | Speed (km/h), Flow (veh/5min), Occupancy (%) | Multi-Class Vehicle Detection Intensity, Direction |
 | **Vehicle Classes** | Aggregated Total Vehicle Volume | Motorbike, Car, Bus, Truck, Total |
 | **Target Scale** | Count: $0 - 500$ vehicles / 5 min | Intensity: $10^4 - 10^7$ frame detections / 5 min |
-| **Target Definition** | Physical Vehicle Volume Passage Count | Continuous Bounding-Box Detection Count (30 FPS) |
+| **Target Definition** | Physical Vehicle Volume Passage Count | Continuous Bounding-Box Detection Count (25 FPS) |
 
 ---
 
@@ -45,7 +45,7 @@ The Pune dataset exhibits distinct traffic dynamics that differ markedly from st
 1. **Short Observation Period**: 8 calendar days (Jan 11–18, 2023) limits long-term seasonal (monthly/annual) generalization.
 2. **Morning Session Restriction**: Captures morning commuter flow only (09:00–12:00). It must not be extrapolated to evening peak or off-peak night traffic.
 3. **Absence of Speed & Occupancy**: CCTV detection logs provide bounding box intensity only. Speed and road occupancy are not measured.
-4. **Detection Intensity Semantics**: Bounding-box detection counts across 30 FPS video frames scale with vehicle dwell time and congestion. High values correspond to heavy queue accumulation and continuous tracking.
+4. **Detection Intensity Semantics**: Bounding-box detection counts across 25 FPS video frames scale with vehicle dwell time and congestion. High values correspond to heavy queue accumulation and continuous tracking.
 
 ---
 

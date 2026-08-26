@@ -187,7 +187,7 @@ def run_pune_experiments(
             results.append(res)
             logger.info(
                 "[%s | %s (%dm)] Test MAE: %.2f | RMSE: %.2f | R²: %.4f | WAPE: %.2f%%",
-                target_name, model_name, horizon, m_test.mae, m_test.rmse, m_test.r2, m_test.wape * 100,
+                target_name, model_name, horizon, m_test.mae, m_test.rmse, m_test.r2, m_test.wape,
             )
 
     # Save to CSV
