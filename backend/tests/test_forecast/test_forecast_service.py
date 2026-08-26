@@ -85,7 +85,7 @@ class TestRunForecast:
         assert prediction.predicted_congestion_level is not None
         assert prediction.predicted_avg_speed_kmh >= 0.0
         assert prediction.model_version is not None
-        assert prediction.model_version.startswith("rf-v2-")
+        assert prediction.model_version.startswith("rf-")
 
     async def test_run_forecast_insufficient_data_raises(
         self, test_db: AsyncSession, segment: TrafficSegment

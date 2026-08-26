@@ -51,10 +51,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         settings.app_env,
         settings.debug,
     )
-    logger.info(
-        "API available at %s | Docs at /docs | ReDoc at /redoc",
-        settings.api_v1_prefix,
-    )
+    # ── Preload ML Models ───────────────────────────────────────────────────
+    try:
+        from app.ml.model_registry import ModelRegistry
+        registry = ModelRegistry.get_instance()
+        logger.info("ML Models preloaded successfully: %d models active.", len(registry.speed_models) + len(registry.volume_models) + 1)
+    except Exception as exc:
+        logger.warning("ML Model preloading encountered an issue during startup: %s", exc)
 
     yield
 

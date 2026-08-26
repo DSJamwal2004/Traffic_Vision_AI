@@ -1,4 +1,4 @@
-﻿"""
+"""
 app/services/prediction_service.py
 
 Business logic layer for managing TrafficPredictions.
@@ -211,30 +211,13 @@ class PredictionService:
         )
 
         try:
-            # Step 5: Train the engine
+            # Step 5: Execute inference using pre-trained production model
             engine = PredictionEngine()
-            engine.train(readings)
-
-            # Step 6: Determine inference context from latest reading
-            latest = readings[0]  # get_all orders by desc(recorded_at)
-            target_dt = prediction_for
-            congestion_value = (
-                latest.congestion_level.value
-                if hasattr(latest.congestion_level, "value")
-                else str(latest.congestion_level)
-            )
-
-            # Step 7: Run inference
-            result = engine.predict(
-                target_hour=target_dt.hour,
-                target_day_of_week=target_dt.weekday(),
-                latest_vehicle_count=float(latest.vehicle_count),
-                latest_speed_kmh=float(latest.average_speed_kmh),
-                latest_occupancy=float(latest.occupancy_percent)
-                if latest.occupancy_percent is not None
-                else None,
-                latest_congestion_value=congestion_value,
+            result = engine.predict_forecast(
+                readings=readings,
+                horizon_minutes=horizon_minutes,
                 speed_limit_kmh=segment.speed_limit_kmh,
+                segment_id_int=0,
             )
 
             # Resolve CongestionLevel enum member from string

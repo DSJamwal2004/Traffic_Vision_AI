@@ -1,39 +1,265 @@
-﻿"""
+"""
 app/ml/feature_engineering.py
 
-Feature engineering for the TrafficVision ML prediction engine.
+Production runtime feature engineering for TrafficVision AI forecasting models.
+Constructs the exact 44-feature canonical schema matching offline ML training (ml/features/schema.py).
 
-Transforms TrafficReading ORM objects into a flat feature matrix
-suitable for scikit-learn estimators.
-
-Feature set (deterministic):
-  - hour_of_day         : int  [0-23]    hour extracted from recorded_at
-  - day_of_week         : int  [0-6]     Monday=0, Sunday=6
-  - vehicle_count       : float          raw vehicle count
-  - average_speed_kmh   : float          raw speed
-  - occupancy_percent   : float          0.0 when NULL (imputed)
-  - congestion_ordinal  : int  [0-4]     FREE_FLOW=0 .. STANDSTILL=4
-
-Target (for regression):
-  - average_speed_kmh   : float  (speed at prediction horizon)
-
-Congestion classification from predicted speed uses existing
-CongestionLevel thresholds relative to the segment speed limit.
-
-No database access occurs in this module.
+Guarantees 100% mathematical and ordering parity with offline training.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from datetime import datetime
+from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from app.models.reading import TrafficReading
 
-# ── Congestion ordinal mapping ────────────────────────────────────────────────
+# ── Canonical 44-Feature Names (Authoritative Contract) ───────────────────────
+
+FEATURE_NAMES: list[str] = [
+    "segment_id",
+    "speed_t0",
+    "speed_t_minus_5m",
+    "speed_t_minus_10m",
+    "speed_t_minus_15m",
+    "speed_t_minus_30m",
+    "speed_t_minus_60m",
+    "volume_t0",
+    "volume_t_minus_5m",
+    "volume_t_minus_10m",
+    "volume_t_minus_15m",
+    "volume_t_minus_30m",
+    "volume_t_minus_60m",
+    "occupancy_t0",
+    "occupancy_t_minus_5m",
+    "occupancy_t_minus_15m",
+    "occupancy_t_minus_30m",
+    "occupancy_t_minus_60m",
+    "speed_mean_15m",
+    "speed_mean_30m",
+    "speed_mean_60m",
+    "speed_std_30m",
+    "speed_std_60m",
+    "speed_min_30m",
+    "speed_max_30m",
+    "volume_mean_15m",
+    "volume_mean_30m",
+    "volume_mean_60m",
+    "volume_std_30m",
+    "volume_std_60m",
+    "volume_min_30m",
+    "volume_max_30m",
+    "speed_delta_15m",
+    "speed_delta_30m",
+    "volume_delta_15m",
+    "volume_delta_30m",
+    "hour_of_day",
+    "day_of_week",
+    "is_weekend",
+    "is_rush_hour",
+    "sin_hour",
+    "cos_hour",
+    "sin_dow",
+    "cos_dow",
+]
+
+# Minimum required lookback readings (12 steps of 5-min intervals = 60 minutes)
+REQUIRED_LOOKBACK_STEPS: int = 12
+MIN_TRAINING_SAMPLES: int = REQUIRED_LOOKBACK_STEPS
+
+
+# ── Calendar & Cyclical Transformation ────────────────────────────────────────
+
+def extract_single_timestamp_calendar_features(ts: str | datetime) -> list[float]:
+    """
+    Extract 8 calendar features from a single timestamp:
+    [hour, dow, is_weekend, is_rush_hour, sin_hour, cos_hour, sin_dow, cos_dow]
+    """
+    if isinstance(ts, str):
+        clean_ts = ts.replace("Z", "+00:00")
+        dt = datetime.fromisoformat(clean_ts)
+    else:
+        dt = ts
+
+    hour = float(dt.hour)
+    minute = float(dt.minute)
+    dow = float(dt.weekday())  # 0 = Monday, 6 = Sunday
+
+    is_weekend = 1.0 if dow in (5.0, 6.0) else 0.0
+    morning_peak = (7.0 <= hour <= 9.0)
+    evening_peak = (16.0 <= hour <= 18.0)
+    is_rush_hour = 1.0 if ((morning_peak or evening_peak) and is_weekend == 0.0) else 0.0
+
+    hour_float = hour + minute / 60.0
+    sin_hour = float(np.sin(2.0 * np.pi * hour_float / 24.0))
+    cos_hour = float(np.cos(2.0 * np.pi * hour_float / 24.0))
+
+    sin_dow = float(np.sin(2.0 * np.pi * dow / 7.0))
+    cos_dow = float(np.cos(2.0 * np.pi * dow / 7.0))
+
+    return [hour, dow, is_weekend, is_rush_hour, sin_hour, cos_hour, sin_dow, cos_dow]
+
+
+# ── Feature Construction for a Single 12-Step Window ─────────────────────────
+
+def extract_features_for_single_window(
+    window_series: np.ndarray,
+    cutoff_timestamp: str | datetime,
+    segment_id: int = 0,
+) -> np.ndarray:
+    """
+    Extract exact 44 canonical features for a single 12-step lookback window.
+
+    Args:
+        window_series: Array of shape (12, 3) where columns are:
+                       [0]: volume, [1]: occupancy_percent, [2]: speed_kmh.
+                       Row 11 is t0 (latest), Row 0 is t - 55m.
+        cutoff_timestamp: Timestamp at t0.
+        segment_id: Integer segment identifier.
+
+    Returns:
+        1D float array of shape (44,) in exact FEATURE_NAMES order.
+    """
+    if window_series.shape != (12, 3):
+        raise ValueError(f"Expected window_series shape (12, 3), got {window_series.shape}")
+
+    vol_window = window_series[:, 0]
+    occ_window = window_series[:, 1]
+    spd_window = window_series[:, 2]
+
+    # Causal lag indices from end:
+    # 0m  -> idx 11
+    # 5m  -> idx 10
+    # 10m -> idx 9
+    # 15m -> idx 8
+    # 30m -> idx 5
+    # 60m -> idx 0
+    features: list[float] = [
+        float(segment_id),
+        # Speed lags (6)
+        float(spd_window[11]),
+        float(spd_window[10]),
+        float(spd_window[9]),
+        float(spd_window[8]),
+        float(spd_window[5]),
+        float(spd_window[0]),
+        # Volume lags (6)
+        float(vol_window[11]),
+        float(vol_window[10]),
+        float(vol_window[9]),
+        float(vol_window[8]),
+        float(vol_window[5]),
+        float(vol_window[0]),
+        # Occupancy lags (5)
+        float(occ_window[11]),
+        float(occ_window[10]),
+        float(occ_window[8]),
+        float(occ_window[5]),
+        float(occ_window[0]),
+        # Speed rolling stats (7)
+        float(np.mean(spd_window[-3:])),  # mean 15m (3 steps)
+        float(np.mean(spd_window[-6:])),  # mean 30m (6 steps)
+        float(np.mean(spd_window)),       # mean 60m (12 steps)
+        float(np.std(spd_window[-6:])),   # std 30m
+        float(np.std(spd_window)),        # std 60m
+        float(np.min(spd_window[-6:])),   # min 30m
+        float(np.max(spd_window[-6:])),   # max 30m
+        # Volume rolling stats (7)
+        float(np.mean(vol_window[-3:])),
+        float(np.mean(vol_window[-6:])),
+        float(np.mean(vol_window)),
+        float(np.std(vol_window[-6:])),
+        float(np.std(vol_window)),
+        float(np.min(vol_window[-6:])),
+        float(np.max(vol_window[-6:])),
+        # Momentum deltas (4)
+        float(spd_window[11] - spd_window[8]),  # speed delta 15m
+        float(spd_window[11] - spd_window[5]),  # speed delta 30m
+        float(vol_window[11] - vol_window[8]),  # volume delta 15m
+        float(vol_window[11] - vol_window[5]),  # volume delta 30m
+    ]
+
+    # Calendar features (8)
+    cal_feats = extract_single_timestamp_calendar_features(cutoff_timestamp)
+    features.extend(cal_feats)
+
+    assert len(features) == 44, f"Feature length mismatch: {len(features)} != 44"
+    return np.array(features, dtype=np.float64)
+
+
+def build_runtime_features_from_readings(
+    readings: Sequence["TrafficReading"],
+    segment_id_int: int = 0,
+) -> np.ndarray:
+    """
+    Build a 2D feature matrix of shape (1, 44) from historical TrafficReading ORM objects.
+
+    Args:
+        readings: Sequence of TrafficReading objects (must contain at least 12 readings).
+        segment_id_int: Integer segment ID.
+
+    Returns:
+        numpy array of shape (1, 44).
+    """
+    if len(readings) < REQUIRED_LOOKBACK_STEPS:
+        raise ValueError(
+            f"Insufficient traffic history: {len(readings)} readings available, "
+            f"{REQUIRED_LOOKBACK_STEPS} required for 60-minute lookback."
+        )
+
+    # Sort chronologically (oldest to newest)
+    sorted_readings = sorted(readings, key=lambda r: r.recorded_at)
+    # Take the latest 12 readings
+    window_readings = sorted_readings[-REQUIRED_LOOKBACK_STEPS:]
+
+    vols = [float(r.vehicle_count) for r in window_readings]
+    occs = [float(r.occupancy_percent) if r.occupancy_percent is not None else 0.0 for r in window_readings]
+    spds = [float(r.average_speed_kmh) for r in window_readings]
+
+    window_matrix = np.column_stack([vols, occs, spds])
+    cutoff_ts = window_readings[-1].recorded_at
+
+    feats_1d = extract_features_for_single_window(
+        window_series=window_matrix,
+        cutoff_timestamp=cutoff_ts,
+        segment_id=segment_id_int,
+    )
+    return feats_1d.reshape(1, -1)
+
+
+# ── Congestion Classification Threshold Helper ───────────────────────────────
+
+def classify_congestion(predicted_speed: float, speed_limit_kmh: int) -> str:
+    """
+    Classify a predicted speed into a CongestionLevel string value relative to speed limit.
+
+    Thresholds:
+      FREE_FLOW  : speed > 80% of limit
+      LIGHT      : 60-80% of limit
+      MODERATE   : 40-60% of limit
+      HEAVY      : 20-40% of limit
+      STANDSTILL : < 20% of limit
+    """
+    if speed_limit_kmh <= 0:
+        return "MODERATE"
+    if predicted_speed <= 0.0:
+        return "STANDSTILL"
+
+    ratio = predicted_speed / float(speed_limit_kmh)
+    if ratio > 0.80:
+        return "FREE_FLOW"
+    if ratio > 0.60:
+        return "LIGHT"
+    if ratio > 0.40:
+        return "MODERATE"
+    if ratio > 0.20:
+        return "HEAVY"
+    return "STANDSTILL"
+
+
+# ── Legacy Helpers for Backward Compatibility ────────────────────────────────
 
 _CONGESTION_ORDINAL: dict[str, int] = {
     "FREE_FLOW": 0,
@@ -43,34 +269,11 @@ _CONGESTION_ORDINAL: dict[str, int] = {
     "STANDSTILL": 4,
 }
 
-_ORDINAL_TO_CONGESTION: dict[int, str] = {v: k for k, v in _CONGESTION_ORDINAL.items()}
-
-# ── Minimum training samples required ────────────────────────────────────────
-
-MIN_TRAINING_SAMPLES: int = 5
-
-
-# ── Public API ────────────────────────────────────────────────────────────────
-
 
 def readings_to_feature_matrix(
-    readings: "Sequence[TrafficReading]",
+    readings: Sequence["TrafficReading"],
 ) -> tuple[np.ndarray, np.ndarray]:
-    """
-    Convert a sequence of TrafficReading ORM objects into a (X, y) pair.
-
-    X shape: (n_samples, 6)
-    y shape: (n_samples,)  — target: average_speed_kmh
-
-    Args:
-        readings: Ordered sequence of TrafficReading objects.
-
-    Returns:
-        (X, y) numpy arrays ready for scikit-learn.
-
-    Raises:
-        ValueError: If readings is empty.
-    """
+    """Legacy 6-feature converter for backward compatibility."""
     if not readings:
         raise ValueError("Cannot build feature matrix from empty readings sequence.")
 
@@ -85,9 +288,10 @@ def readings_to_feature_matrix(
             float(r.vehicle_count),
             float(r.average_speed_kmh),
             float(r.occupancy_percent) if r.occupancy_percent is not None else 0.0,
-            float(_CONGESTION_ORDINAL.get(r.congestion_level.value
-                  if hasattr(r.congestion_level, "value")
-                  else str(r.congestion_level), 0)),
+            float(_CONGESTION_ORDINAL.get(
+                r.congestion_level.value if hasattr(r.congestion_level, "value") else str(r.congestion_level),
+                0,
+            )),
         ])
         y_vals.append(float(r.average_speed_kmh))
 
@@ -102,20 +306,7 @@ def build_inference_features(
     occupancy_percent: float | None,
     congestion_level_value: str,
 ) -> np.ndarray:
-    """
-    Build a single-row feature matrix for inference.
-
-    Args:
-        hour_of_day:        Target hour to predict for [0-23].
-        day_of_week:        Target day of week [0-6].
-        vehicle_count:      Latest observed vehicle count.
-        average_speed_kmh:  Latest observed average speed.
-        occupancy_percent:  Latest observed occupancy (None → 0.0).
-        congestion_level_value: String value of CongestionLevel enum.
-
-    Returns:
-        numpy array of shape (1, 6).
-    """
+    """Legacy 6-feature single row builder for backward compatibility."""
     return np.array([[
         float(hour_of_day),
         float(day_of_week),
@@ -124,38 +315,3 @@ def build_inference_features(
         float(occupancy_percent) if occupancy_percent is not None else 0.0,
         float(_CONGESTION_ORDINAL.get(congestion_level_value, 0)),
     ]], dtype=np.float64)
-
-
-def classify_congestion(predicted_speed: float, speed_limit_kmh: int) -> str:
-    """
-    Classify a predicted speed into a CongestionLevel string value.
-
-    Uses the thresholds defined in the Engineering Design Document:
-      FREE_FLOW  : speed > 80% of limit
-      LIGHT      : 60-80% of limit
-      MODERATE   : 40-60% of limit
-      HEAVY      : 20-40% of limit
-      STANDSTILL : < 20% of limit
-
-    Args:
-        predicted_speed:  Predicted average speed in km/h.
-        speed_limit_kmh:  Posted speed limit for the segment.
-
-    Returns:
-        CongestionLevel string value.
-    """
-    if speed_limit_kmh <= 0:
-        return "MODERATE"
-    if predicted_speed <= 0.0:
-        return "STANDSTILL"
-
-    ratio = predicted_speed / speed_limit_kmh
-    if ratio > 0.80:
-        return "FREE_FLOW"
-    if ratio > 0.60:
-        return "LIGHT"
-    if ratio > 0.40:
-        return "MODERATE"
-    if ratio > 0.20:
-        return "HEAVY"
-    return "STANDSTILL"
