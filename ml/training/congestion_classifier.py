@@ -137,3 +137,7 @@ class DedicatedCongestionClassifier:
 
     def predict_proba(self, X: np.ndarray) -> np.ndarray:
         return self.model.predict_proba(X)
+
+    @property
+    def n_features_in_(self) -> int:
+        return self.model.n_features_in_

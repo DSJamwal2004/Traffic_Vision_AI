@@ -42,6 +42,13 @@ ml/data/raw/*
 ml/data/processed/*
 !ml/data/processed/.gitkeep
 ml/artifacts/*.joblib
+!ml/artifacts/speed_model_h15_v1.joblib
+!ml/artifacts/speed_model_h30_v1.joblib
+!ml/artifacts/speed_model_h60_v1.joblib
+!ml/artifacts/volume_model_h15_v1.joblib
+!ml/artifacts/volume_model_h30_v1.joblib
+!ml/artifacts/volume_model_h60_v1.joblib
+!ml/artifacts/congestion_model_h15_v1.joblib
 ml/artifacts/*.pkl
 ml/artifacts/*.onnx
 ml/artifacts/*.pt

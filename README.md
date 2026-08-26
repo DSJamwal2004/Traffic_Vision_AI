@@ -46,13 +46,15 @@ Traffic_Vision_AI/
 ## Current Status
 
 * **Backend**: Completed through **Milestone 4** (Production-ready FastAPI service, complete RBAC authentication, camera management, segment tracking, routing & maps integration, predictive analytics, alert evaluation, notification pipeline, and database optimization).
-* **ML**: Directory workspace established. Model research, dataset acquisition, and training pipelines are scheduled for the next development phase.
+* **Machine Learning**: Completed through **ML Phase 2** (PeMS08 ingestion, Pune India domain validation, 44-feature causal engineering, multi-horizon Speed/Volume Random Forest models, 15m Balanced HistGBDT congestion classifier, preloaded sub-millisecond FastAPI inference engine, and end-to-end release gate).
 * **Frontend**: Placeholder established. UI/UX dashboard development is scheduled for a subsequent phase.
 
-## Backend Documentation
+## Documentation
 
-Comprehensive backend documentation, API specs, and setup instructions are maintained in:
-- [Backend Documentation Directory](backend/docs/)
-- [API Reference](backend/docs/API_REFERENCE.md)
-- [Architecture Design](backend/docs/ARCHITECTURE.md)
-- [Setup & Running Locally](backend/docs/SETUP.md)
+- **[ML Architecture & Reproducibility Guide](docs/ml/REPRODUCIBILITY.md)**
+- **[Model Cards & Metadata](ml/reports/model_card.md)**
+- **[PeMS08 Baseline Comparison Report](ml/reports/model_comparison.md)**
+- **[Pune Indian Traffic Domain Analysis](ml/reports/pune_domain_analysis.md)**
+- **[Backend Architecture Design](backend/docs/ARCHITECTURE.md)**
+- **[Backend API Reference](backend/docs/API_REFERENCE.md)**
+- **[Backend Setup & Running Locally](backend/docs/SETUP.md)**

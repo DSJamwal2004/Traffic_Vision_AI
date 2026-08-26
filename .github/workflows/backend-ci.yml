@@ -60,7 +60,7 @@ jobs:
         run: |
           alembic upgrade head
 
-      - name: Execute Pytest test suite
+      - name: Execute Backend Pytest test suite
         working-directory: backend
         env:
           DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/trafficvision_test
@@ -68,6 +68,13 @@ jobs:
           APP_ENV: development
         run: |
           pytest -v --durations=10
+
+      - name: Execute ML Pytest test suite
+        env:
+          JWT_SECRET_KEY: ci_secret_key_for_testing_purposes_only_min_32_characters
+          APP_ENV: development
+        run: |
+          pytest ml/tests -v
 
   docker:
     name: Docker Build Validation
@@ -84,7 +91,7 @@ jobs:
       - name: Build Docker image
         uses: docker/build-push-action@v6
         with:
-          context: ./backend
+          context: .
           file: ./backend/Dockerfile
           push: false
           tags: trafficvision-backend:ci-test

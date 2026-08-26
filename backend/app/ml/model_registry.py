@@ -9,8 +9,14 @@ from __future__ import annotations
 import json
 import logging
 import os
+import sys
 from pathlib import Path
 from typing import Any
+
+# Ensure monorepo root is on sys.path so any unpickling dependencies resolve cleanly
+monorepo_root = Path(__file__).resolve().parents[3]
+if monorepo_root.exists() and str(monorepo_root) not in sys.path:
+    sys.path.insert(0, str(monorepo_root))
 
 import joblib
 

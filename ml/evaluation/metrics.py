@@ -124,8 +124,14 @@ def evaluate_congestion_classification(
     y_true_speeds = np.asarray(actual_speeds).ravel()
     y_pred_speeds = np.asarray(predicted_speeds).ravel()
 
-    actual_classes = [speed_to_congestion_class(s) for s in y_true_speeds]
-    predicted_classes = [speed_to_congestion_class(s) for s in y_pred_speeds]
+    actual_classes = [
+        s if isinstance(s, (str, np.str_)) else speed_to_congestion_class(float(s))
+        for s in y_true_speeds
+    ]
+    predicted_classes = [
+        s if isinstance(s, (str, np.str_)) else speed_to_congestion_class(float(s))
+        for s in y_pred_speeds
+    ]
 
     class_to_idx = {c: i for i, c in enumerate(CONGESTION_CLASSES)}
     K = len(CONGESTION_CLASSES)

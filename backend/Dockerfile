@@ -5,7 +5,8 @@ FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app \
-    PORT=8000
+    PORT=8000 \
+    ML_ARTIFACTS_DIR=/app/ml/artifacts
 
 WORKDIR /app
 
@@ -15,16 +16,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Install Python dependencies
-COPY requirements.txt .
+COPY backend/requirements.txt requirements.txt
 RUN pip install --no-cache-dir --upgrade pip && \
     pip install --no-cache-dir -r requirements.txt
 
-# Copy application source, migrations, and configuration
-COPY app/ app/
-COPY alembic/ alembic/
-COPY alembic.ini .
-COPY pyproject.toml .
-COPY entrypoint.sh .
+# Copy backend application source, migrations, and configuration
+COPY backend/app/ app/
+COPY backend/alembic/ alembic/
+COPY backend/alembic.ini .
+COPY backend/pyproject.toml .
+COPY backend/entrypoint.sh .
+
+# Copy production ML model artifacts and metadata cards
+COPY ml/artifacts/ /app/ml/artifacts/
 
 # Create non-root user and set permissions
 RUN useradd -m -u 1001 appuser && \
