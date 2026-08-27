@@ -17,6 +17,9 @@ from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
+import asyncio
+import traceback
+
 from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
 
@@ -24,11 +27,50 @@ from app.core.config import settings
 from app.core.exceptions import register_exception_handlers
 from app.core.logging import get_logger, setup_logging
 from app.core.middleware import register_middleware
+from app.core.database import AsyncSessionLocal
+
+from app.services.traffic_provider import SimulatedTrafficProvider
+from app.services.ingestion_service import TrafficIngestionService
 
 # Import all models so SQLAlchemy metadata is populated for Alembic
 import app.models  # noqa: F401
 
 logger = get_logger(__name__)
+
+_ingestion_task: asyncio.Task | None = None
+_ingestion_cancel_event = asyncio.Event()
+
+async def run_ingestion_loop() -> None:
+    """Background task to continually ingest simulated traffic."""
+    logger.info("Traffic ingestion loop starting...")
+    provider = None
+    
+    while not _ingestion_cancel_event.is_set():
+        try:
+            async with AsyncSessionLocal() as session:
+                if not provider:
+                    provider = SimulatedTrafficProvider(session)
+                
+                ingestion_service = TrafficIngestionService(session)
+                await ingestion_service.ingest_traffic_tick(provider)
+                # logger.debug("Traffic tick completed")
+                
+        except asyncio.CancelledError:
+            break
+        except Exception as exc:
+            logger.error("Error in traffic ingestion loop: %s", exc)
+            logger.error(traceback.format_exc())
+            
+        # Wait before next tick, check for cancellation
+        try:
+            await asyncio.wait_for(
+                _ingestion_cancel_event.wait(), 
+                timeout=settings.traffic_simulation_interval_seconds
+            )
+        except asyncio.TimeoutError:
+            pass # normal timeout -> loop again
+            
+    logger.info("Traffic ingestion loop stopped.")
 
 
 @asynccontextmanager
@@ -59,10 +101,19 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     except Exception as exc:
         logger.warning("ML Model preloading encountered an issue during startup: %s", exc)
 
+    global _ingestion_task
+    if settings.traffic_ingestion_enabled:
+        _ingestion_cancel_event.clear()
+        _ingestion_task = asyncio.create_task(run_ingestion_loop())
+        logger.info("Traffic ingestion enabled and background task started.")
+
     yield
 
     # ── Shutdown ─────────────────────────────────────────────────────────────
     logger.info("Shutting down %s", settings.app_name)
+    if _ingestion_task:
+        _ingestion_cancel_event.set()
+        await _ingestion_task
 
 
 def create_application() -> FastAPI:

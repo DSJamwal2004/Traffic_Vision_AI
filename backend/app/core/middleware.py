@@ -64,7 +64,7 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
         request_id = getattr(request.state, "request_id", "-")
 
         logger.info(
-            "→ %s %s | request_id=%s | client=%s",
+            "-> %s %s | request_id=%s | client=%s",
             request.method,
             request.url.path,
             request_id,
@@ -76,7 +76,7 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
 
         log_fn = logger.warning if response.status_code >= 400 else logger.info
         log_fn(
-            "← %s %s | status=%d | duration=%.1fms | request_id=%s",
+            "<- %s %s | status=%d | duration=%.1fms | request_id=%s",
             request.method,
             request.url.path,
             response.status_code,

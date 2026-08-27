@@ -64,6 +64,20 @@ class Settings(BaseSettings):
         description="Comma-separated list of allowed CORS origins",
     )
 
+    # ─── Traffic Ingestion ───────────────────────────────────────────────────
+    traffic_ingestion_enabled: bool = Field(
+        default=False,
+        description="Enable background traffic simulation/ingestion. Never True in production by default.",
+    )
+    traffic_provider: str = Field(
+        default="simulation",
+        description="The traffic provider backend to use (e.g., 'simulation', 'external')",
+    )
+    traffic_simulation_interval_seconds: int = Field(
+        default=15,
+        description="Interval in seconds between traffic ingestion ticks",
+    )
+
     # ─── Logging ─────────────────────────────────────────────────────────────
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = Field(
         default="INFO",
