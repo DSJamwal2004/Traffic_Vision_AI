@@ -69,6 +69,10 @@ jobs:
         run: |
           pytest -v --durations=10
 
+      - name: Acquire Pune dataset for ML tests
+        run: |
+          python ml/data/download_india.py
+
       - name: Execute ML Pytest test suite
         env:
           JWT_SECRET_KEY: ci_secret_key_for_testing_purposes_only_min_32_characters
