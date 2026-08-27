@@ -167,7 +167,7 @@ async def clean_database(conn):
 
 async def seed_demo():
     print("Starting DEMO seeding...")
-    engine = create_async_engine('postgresql+asyncpg://postgres:postgres@localhost:5432/trafficvision')
+    engine = create_async_engine(settings.database_url)
     SessionLocal = sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
     
     async with engine.begin() as conn:
