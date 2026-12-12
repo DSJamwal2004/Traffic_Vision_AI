@@ -3,6 +3,7 @@ import { Badge } from '../../components/ui/Badge';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { ErrorState } from '../../components/ui/ErrorState';
 import { useUpcomingPredictions } from '../../api/queries';
+import { latestPerHorizon } from '../../api/predictions';
 import { TrendingUp, Clock } from 'lucide-react';
 
 interface ForecastSummaryProps {
@@ -46,8 +47,8 @@ export function ForecastSummary({ segmentId }: ForecastSummaryProps) {
     );
   }
 
-  // Filter to just the primary horizons if possible, or take what we have and sort by horizon
-  const predictions = (data || []).sort((a, b) => a.horizon_minutes - b.horizon_minutes).slice(0, 3);
+  // Newest forecast per horizon (15, 30, 60), so a fresh forecast replaces an older one.
+  const predictions = latestPerHorizon(data).slice(0, 3);
 
   if (predictions.length === 0) {
     return (

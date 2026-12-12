@@ -51,7 +51,7 @@ The backend runs on Render's free plan, which sleeps after 15 minutes without tr
 ## ✨ Features
 
 ### Control-room dashboard
-- Dot-matrix **status board** (styled after highway variable-message signs): segments live, segments flowing freely, active and critical alerts, plus a strip showing the state of every segment.
+- Dot-matrix **status board** (styled after highway variable-message signs): segments live, segments moving well (free flow or light), active and critical alerts, plus a strip showing the state of every segment.
 - **Live MapLibre map** of the corridor. Each segment is coloured by congestion (free flow, light, moderate, heavy, standstill), cameras are marked, and clicking a segment selects it.
 - **Busiest segment** panel with current speed and vehicle count, its +15/+30/+60 min forecast, active alerts and the latest AI insight.
 - A **feed-freshness indicator** whose "delayed" threshold follows the ingestion interval.

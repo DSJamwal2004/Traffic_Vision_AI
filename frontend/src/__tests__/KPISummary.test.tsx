@@ -35,7 +35,7 @@ describe('KPISummary status board', () => {
     summary = base({ FREE_FLOW: 14, LIGHT: 4, MODERATE: 2 });
     const { container } = render(<KPISummary />);
     expect(screen.getByLabelText('Segments live: 20')).toHaveTextContent('20');
-    expect(screen.getByLabelText('Flowing freely: 18')).toHaveTextContent('18');
+    expect(screen.getByLabelText('Moving well: 18')).toHaveTextContent('18');
     expect(screen.getByLabelText('Active alerts: 3')).toBeInTheDocument();
     expect(container.querySelectorAll('.vms-led')).toHaveLength(20);
     expect(screen.getByRole('img')).toHaveAccessibleName('Congestion by segment: 14 free flow, 4 light, 2 moderate');

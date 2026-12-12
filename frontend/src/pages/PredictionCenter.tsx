@@ -7,6 +7,7 @@ import { PredictionMetadata } from './PredictionCenter/PredictionMetadata';
 import { ForecastAction } from './PredictionCenter/ForecastAction';
 import { CurrentState } from './TrafficExplorer/SegmentDetail/CurrentState';
 import { useUpcomingPredictions, useSegment } from '../api/queries';
+import { latestPerHorizon } from '../api/predictions';
 
 export function PredictionCenter() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -34,8 +35,8 @@ export function PredictionCenter() {
   const { data: upcoming, isLoading: upcomingLoading, isError: upcomingError } = useUpcomingPredictions(selectedSegmentId);
   const { data: segment } = useSegment(selectedSegmentId);
 
-  // Deterministically select the prediction matching the horizon
-  const matchingPrediction = upcoming?.find(p => p.horizon_minutes === selectedHorizon) || null;
+  // The most recent forecast for the selected horizon (not the oldest upcoming one).
+  const matchingPrediction = latestPerHorizon(upcoming).find(p => p.horizon_minutes === selectedHorizon) || null;
 
   return (
     <div className="flex flex-col lg:h-full lg:overflow-hidden p-4 md:p-6">

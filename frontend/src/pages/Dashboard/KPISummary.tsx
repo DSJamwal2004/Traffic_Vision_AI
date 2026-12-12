@@ -114,7 +114,8 @@ export function KPISummary() {
 
       <div className="grid grid-cols-2 lg:grid-cols-4 divide-x divide-y lg:divide-y-0 divide-dashed divide-[#3a2c0f]">
         <LedFigure label="Segments live" value={data.total_segments} />
-        <LedFigure label="Flowing freely" value={flowing} />
+        {/* Free flow + light: "flowing freely" would contradict the light LEDs below. */}
+        <LedFigure label="Moving well" value={flowing} />
         <LedFigure label="Active alerts" value={data.active_alerts} />
         <LedFigure label="Critical alerts" value={data.critical_alerts} tone={data.critical_alerts > 0 ? 'alert' : undefined} />
       </div>
