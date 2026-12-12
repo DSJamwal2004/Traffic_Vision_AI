@@ -1,0 +1,34 @@
+# Render Blueprint for the Traffic Vision AI backend (Render dashboard → New → Blueprint).
+# See docs/deployment.md. The database is external (Neon free tier): paste its
+# *direct* (non-pooler) connection string into DATABASE_URL when Render asks.
+services:
+  - type: web
+    name: trafficvision-api
+    runtime: docker
+    plan: free                      # one worker uses ~350 MB of the 512 MB
+    region: singapore               # pick the region closest to your Neon database
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/v1/health/live
+    autoDeploy: true
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DATABASE_URL           # postgres://… as Neon gives it; normalised for asyncpg
+        sync: false
+      - key: JWT_SECRET_KEY
+        generateValue: true         # random 256-bit secret, generated once by Render
+      - key: ALLOWED_ORIGINS        # your Vercel origin, e.g. https://trafficvision.vercel.app
+        sync: false
+      - key: WEB_CONCURRENCY        # >1 does not fit in 512 MB (models are loaded per worker)
+        value: "1"
+      - key: RATE_LIMIT_TRUSTED_PROXY_HOPS
+        value: "1"
+      - key: TRAFFIC_INGESTION_ENABLED
+        value: "true"
+      - key: TRAFFIC_PROVIDER       # "simulation" needs no key
+        value: tomtom
+      - key: TOMTOM_API_KEY
+        sync: false
+      - key: TRAFFIC_SIMULATION_INTERVAL_SECONDS
+        value: "300"

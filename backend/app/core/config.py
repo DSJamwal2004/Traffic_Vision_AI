@@ -26,6 +26,35 @@ class InsecureConfigurationError(RuntimeError):
     """
 
 
+_LIBPQ_ONLY_QUERY_PARAMS = frozenset({"channel_binding", "gssencmode", "target_session_attrs"})
+
+
+def normalize_database_url(url: str) -> str:
+    """
+    Rewrite a provider-style PostgreSQL URL into one the asyncpg driver accepts.
+
+    Render, Neon, Heroku and Supabase hand out ``postgres://`` or
+    ``postgresql://`` URLs, often with libpq query options such as
+    ``sslmode=require&channel_binding=require``. asyncpg rejects ``sslmode``
+    (it uses ``ssl``) and libpq-only options, so the URL is rewritten to the
+    ``postgresql+asyncpg://`` scheme, ``sslmode`` becomes ``ssl`` and the
+    libpq-only options are dropped. Other URLs (e.g. SQLite) are unchanged.
+    """
+    from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+    url = url.strip()
+    scheme, sep, rest = url.partition("://")
+    if not sep or scheme not in {"postgres", "postgresql", "postgresql+asyncpg"}:
+        return url
+    parts = urlsplit("postgresql+asyncpg://" + rest)
+    query = []
+    for key, value in parse_qsl(parts.query, keep_blank_values=True):
+        if key in _LIBPQ_ONLY_QUERY_PARAMS:
+            continue
+        query.append(("ssl" if key == "sslmode" else key, value))
+    return urlunsplit(parts._replace(query=urlencode(query)))
+
+
 # Fragments found in documented/example/placeholder secrets (compared lowercase).
 _PLACEHOLDER_SECRET_MARKERS: tuple[str, ...] = (
     "change_me", "changeme", "change-me", "replace_me", "replace-me", "replaceme",
@@ -291,6 +320,12 @@ class Settings(BaseSettings):
         ),
     )
     maps_cache_ttl_seconds: int = Field(default=86_400, gt=0)
+
+    @field_validator("database_url", mode="after")
+    @classmethod
+    def normalize_database_url(cls, v: str) -> str:
+        """Accept a database URL as hosting providers hand it out."""
+        return normalize_database_url(v)
 
     @field_validator("allowed_origins", mode="before")
     @classmethod

@@ -9,7 +9,8 @@
     "n_estimators": 50,
     "max_depth": 16,
     "max_features": "sqrt",
-    "random_state": 42
+    "random_state": 42,
+    "min_samples_leaf": 20
   },
   "feature_schema_version": "1.0.0",
   "feature_names": [
@@ -75,23 +76,23 @@
   "val_samples": 454580,
   "test_samples": 454920,
   "validation_metrics": {
-    "mae": 16.206,
-    "rmse": 27.002,
-    "r2": 0.966,
-    "wape": 6.99
+    "mae": 16.375,
+    "rmse": 27.44,
+    "r2": 0.9649,
+    "wape": 7.07
   },
   "test_metrics": {
-    "mae": 16.551,
-    "rmse": 27.149,
-    "r2": 0.9662,
-    "wape": 7.13
+    "mae": 16.786,
+    "rmse": 27.761,
+    "r2": 0.9646,
+    "wape": 7.23
   },
-  "training_time_sec": 8.77,
-  "inference_latency_ms_per_1k": 0.971,
+  "training_time_sec": 8.72,
+  "inference_latency_ms_per_1k": 1.096,
   "software_versions": {
     "sklearn": "1.5.2",
     "numpy": "1.26.4",
     "python": "3.12.13"
   },
-  "created_at": "2026-08-26T18:18:36.939967+00:00"
+  "created_at": "2026-12-12T05:43:56.201267+00:00"
 }

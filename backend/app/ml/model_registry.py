@@ -27,6 +27,26 @@ SUPPORTED_HORIZONS: tuple[int, ...] = (15, 30, 60)
 _RETRY_AFTER_SECONDS = 60.0
 
 
+def _release_freed_heap() -> None:
+    """
+    Return freed heap pages to the operating system (glibc only).
+
+    Decompressing a joblib artifact allocates large temporary buffers. glibc
+    keeps the freed pages, so after loading all models a worker would hold
+    ~450 MB it no longer uses. Trimming after each load keeps both the peak
+    and the steady-state memory close to the size of the trees themselves,
+    which is what lets one worker run on a 512 MB instance. No-op elsewhere.
+    """
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        import ctypes
+
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):
+        pass
+
+
 class ModelArtifactNotFoundError(FileNotFoundError):
     """Raised when a required model artifact or model card is missing from disk."""
 
@@ -193,6 +213,7 @@ class ModelRegistry:
         # Load joblib model
         try:
             model = joblib.load(model_path)
+            _release_freed_heap()
         except Exception as e:
             raise ModelArtifactValidationError(f"Failed to load joblib artifact {model_path}: {e}") from e
 
