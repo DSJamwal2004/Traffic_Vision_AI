@@ -18,7 +18,12 @@ from app.core.exceptions import (
     UserInactiveError,
 )
 from app.core.logging import get_logger
-from app.core.security import create_access_token, hash_password, verify_password
+from app.core.security import (
+    create_access_token,
+    hash_password,
+    verify_password,
+    verify_password_against_dummy,
+)
 from app.models.user import User, UserRole
 from app.repositories.user_repository import UserRepository
 from app.schemas.auth import RegisterRequest, TokenResponse
@@ -94,8 +99,14 @@ class AuthService:
 
         # Use a constant-time comparison path regardless of whether user exists
         # to prevent email enumeration via timing attacks.
-        if user is None or not verify_password(password, user.hashed_password):
-            logger.warning("Login failed: invalid credentials | email=%s", email)
+        if user is None:
+            # Same hashing work as a real check, so response time does not reveal
+            # whether the email is registered (AUDIT-016).
+            verify_password_against_dummy(password)
+            logger.warning("Login failed: invalid credentials")
+            raise InvalidCredentialsError()
+        if not verify_password(password, user.hashed_password):
+            logger.warning("Login failed: invalid credentials | id=%s", user.id)
             raise InvalidCredentialsError()
 
         if not user.is_active:
@@ -104,7 +115,7 @@ class AuthService:
 
         token = create_access_token(
             subject=str(user.id),
-            additional_claims={"role": user.role, "email": user.email},
+            additional_claims={"role": user.role, "email": user.email, "tv": user.token_version},
         )
 
         logger.info("User logged in | id=%s | email=%s | role=%s", user.id, user.email, user.role)

@@ -9,6 +9,8 @@ import { authStorage } from '../api/auth-storage';
 import { userApi } from '../api/auth';
 import { ApiClientError } from '../api/client';
 import type { UserRead } from '../api/models';
+import { authEvents } from '../api/auth-events';
+import { act } from '@testing-library/react';
 
 // Mock dependencies
 vi.mock('../api/auth');
@@ -156,6 +158,30 @@ describe('Authentication & Session Management', () => {
         expect(screen.getByText('Access Denied')).toBeInTheDocument();
       });
       expect(screen.queryByText('Admin Content')).not.toBeInTheDocument();
+    });
+  });
+  describe('Session expiry', () => {
+    it('sends the user to sign in when the API reports the session expired', async () => {
+      (authStorage.hasToken as any).mockReturnValue(true);
+      (userApi.getMe as any).mockResolvedValue(mockUser);
+
+      renderWithProviders(
+        <Routes>
+          <Route path="/login" element={<div>Login Page</div>} />
+          <Route element={<ProtectedRoute />}>
+            <Route path="/dashboard" element={<div>Dashboard Content</div>} />
+          </Route>
+        </Routes>,
+        '/dashboard'
+      );
+      await waitFor(() => expect(screen.getByText('Dashboard Content')).toBeInTheDocument());
+
+      // The API client emits this after a 401 with a stored token.
+      (authStorage.hasToken as any).mockReturnValue(false);
+      act(() => authEvents.emitUnauthorized());
+
+      await waitFor(() => expect(screen.getByText('Login Page')).toBeInTheDocument());
+      expect(screen.queryByText('Dashboard Content')).not.toBeInTheDocument();
     });
   });
 });

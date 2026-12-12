@@ -43,11 +43,12 @@ export function SegmentList({ selectedSegmentId, onSegmentSelect }: SegmentListP
     <div className="flex flex-col h-full">
       <div className="p-4 border-b border-slate-800 space-y-3">
         <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" aria-hidden="true" />
           <input 
             type="text" 
             placeholder="Search segments..." 
-            className="w-full bg-slate-950 border border-slate-800 rounded-md py-1.5 pl-9 pr-3 text-sm focus:outline-none focus:ring-1 focus:ring-blue-500"
+            aria-label="Search segments"
+            className="field pl-9 py-1.5 text-sm"
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
@@ -56,13 +57,14 @@ export function SegmentList({ selectedSegmentId, onSegmentSelect }: SegmentListP
           <span>Filter:</span>
           <select 
             className="bg-slate-950 border border-slate-800 rounded px-2 py-1 focus:outline-none"
+            aria-label="Filter by status"
             value={filterStatus}
             onChange={e => setFilterStatus(e.target.value as any)}
           >
             <option value="ALL">All Statuses</option>
             <option value="ACTIVE">Active</option>
             <option value="INACTIVE">Inactive</option>
-            <option value="MAINTENANCE">Maintenance</option>
+            <option value="UNDER_MAINTENANCE">Maintenance</option>
             <option value="CLOSED">Closed</option>
           </select>
         </div>

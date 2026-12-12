@@ -202,36 +202,22 @@ class CameraService:
         camera = await self.get_camera(camera_id)
 
         # Check for active segments referencing this camera.
-        # This import is deferred intentionally to avoid a module-load
-        # circular dependency. The check is removed and replaced with
-        # SegmentRepository in Module 2.
+        # AUDIT-023: a dialect-correct ORM count; any database error now
+        # propagates instead of being swallowed (which used to let a camera
+        # still linked to segments be deleted after e.g. a connection error).
         from sqlalchemy import func, select  # noqa: PLC0415
 
-        from app.models.camera import TrafficCamera as _TC  # noqa: PLC0415, F401
+        from app.models.segment import TrafficSegment  # noqa: PLC0415  (avoids an import cycle)
 
-        # We perform a direct count against traffic_segments if the table exists.
-        # In tests (SQLite), this table may not exist yet; the try/except
-        # ensures camera deletion still works in the Module 1 test environment.
-        try:
-            from sqlalchemy import text  # noqa: PLC0415
-
-            result = await self._repo._db.execute(
-                text(
-                    "SELECT COUNT(*) FROM traffic_segments "
-                    "WHERE camera_id = :cid AND deleted_at IS NULL"
-                ).bindparams(cid=str(camera_id))
+        segment_count = (
+            await self._repo._db.execute(
+                select(func.count())
+                .select_from(TrafficSegment)
+                .where(TrafficSegment.camera_id == camera_id, TrafficSegment.deleted_at.is_(None))
             )
-            segment_count = result.scalar_one()
-            if segment_count > 0:
-                raise CameraInUseError(camera_id)
-        except Exception as exc:
-            # Re-raise domain errors as-is
-            if isinstance(exc, CameraInUseError):
-                raise
-            # Table does not exist yet (e.g. running Module 1 tests in isolation)
-            logger.debug(
-                "traffic_segments table not found during camera delete check | %s", exc
-            )
+        ).scalar_one()
+        if segment_count > 0:
+            raise CameraInUseError(camera_id)
 
         await self._repo.soft_delete(camera)
         logger.warning("Camera soft-deleted | id=%s | name=%s", camera_id, camera.name)

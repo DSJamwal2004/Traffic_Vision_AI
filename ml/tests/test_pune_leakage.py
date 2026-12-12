@@ -42,6 +42,10 @@ class TestPuneLeakageAndSessionBoundaries:
         Day session is 09:00 - 12:00. The earliest valid cutoff is 09:25 (step 5).
         """
         builder = PuneDatasetBuilder()
+        if not builder.raw_zip_path.exists():
+            # AUDIT-027: like the sibling Pune tests, skip (not fail) when the raw
+            # dataset (downloaded by CI from data.mendeley.com) is absent.
+            pytest.skip("traffic.zip not downloaded in test environment")
         X, Y, meta = builder.build_supervised_dataset(output_npz_path=None)
 
         sample_meta = meta["sample_meta"]

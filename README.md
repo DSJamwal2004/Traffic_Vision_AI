@@ -32,7 +32,7 @@ flowchart TD
 - **Traffic Explorer:** Interactive MapLibre geographic visualization of all 21 road segments, real-time congestion heatmaps, and individual segment history.
 - **Prediction Center:** Advanced ML forecasting. View expected traffic states across 15, 30, and 60-minute horizons based on the backend ML models.
 - **Route Intelligence:** Compare multi-segment routes to calculate estimated travel times and discover the fastest path.
-- **Alerts & Incidents:** Automated backend event debouncing. Generates critical alerts when segments reach STANDSTILL, notifying administrators.
+- **Alerts & Incidents:** One rule set for simulated and manual readings: HEAVY raises a HIGH alert, STANDSTILL a CRITICAL one (escalating an existing alert), and recovery (FREE_FLOW/LIGHT/MODERATE) auto-resolves system alerts. Creation, escalation and incident updates notify every active ADMIN and TRAFFIC_CONTROLLER once per event.
 - **Analytics & Reporting:** Aggregated historical metrics, peak-hour identification, and AI-summarized insights.
 - **Administration & RBAC:** Complete infrastructure management (Cameras, Segments, Routes) gated behind JWT-based Role-Based Access Control (`ADMIN`, `TRAFFIC_CONTROLLER`, `PUBLIC_USER`).
 - **Real-Time Traffic Simulation:** Continuous background daemon that evolves traffic states dynamically to drive the frontend applications during development and demos.
@@ -101,7 +101,7 @@ Traffic_Vision_AI/
 
 ### Prerequisites
 - Node.js (v20+)
-- Python (v3.11+)
+- Python (v3.12; the Docker image and CI use 3.12)
 - PostgreSQL (v16+)
 - `uv` Python package manager (recommended)
 
@@ -117,13 +117,18 @@ cd backend
 # Create environment
 uv venv
 # Install dependencies
-uv pip install -r pyproject.toml
-# Run migrations and seed the database
+uv pip install -r requirements-dev.txt   # runtime + test tooling
+# Run migrations
 python -m alembic upgrade head
-python seed.py
+# Create the first ADMIN (password is prompted, never passed as an argument)
+python scripts/create_admin.py --email admin@example.com --full-name "Local Admin"
+# Seed the demo dataset (optional)
+python scripts/seed_demo.py
 ```
 
-Create a `.env` file in the `backend` directory (copy from `.env.example` if available) and ensure `DATABASE_URL` and `JWT_SECRET_KEY` are set.
+Create `backend/.env` **before** running the commands above by copying `backend/.env.example`. Its local-development block is active and works with a local PostgreSQL; adjust `DATABASE_URL` if your credentials differ. Never use the development `JWT_SECRET_KEY` in production.
+
+Self-registration always creates `PUBLIC_USER` accounts. The ADMIN created above can grant `TRAFFIC_CONTROLLER`/`ADMIN` roles through `PATCH /api/v1/users/{id}/role` (see `backend/docs/AUTHENTICATION.md`).
 Enable the real-time simulation in your `.env`:
 ```env
 TRAFFIC_INGESTION_ENABLED=true
@@ -142,23 +147,26 @@ cd frontend
 npm install
 npm run dev
 ```
-The frontend will start at `http://localhost:4173` (or 5173).
+The frontend will start at `http://localhost:3000`. Leave `VITE_API_BASE_URL` empty locally: the Vite dev server proxies `/api` to `http://localhost:8000`. For deployments where the backend has a different origin, set `VITE_API_BASE_URL` at build time (see `docs/deployment.md`).
 
 ## 🧪 Testing
 
 Both environments include comprehensive test suites.
 
-**Backend (384 tests):**
+**Backend (~660 tests; SQLite by default, PostgreSQL in CI):**
 ```bash
 cd backend
 uv run pytest tests/
+# Run against PostgreSQL (a disposable database; tables are created and dropped per test):
+TEST_DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5432/trafficvision_test uv run pytest tests/
 ```
 
-**Frontend (62 tests):**
+**Frontend:**
 ```bash
 cd frontend
 npm run test -- --run
-npx tsc --noEmit
+npx tsc -p tsconfig.app.json --noEmit
+npm run lint && npm run build
 ```
 
 ## 🚢 Deployment Considerations
@@ -170,7 +178,8 @@ npx tsc --noEmit
 
 ## 🚧 Limitations
 
-- **Simulated Traffic:** The system does not currently pull from live physical sensors or external APIs (e.g., Google Maps API). All real-time data is driven by the internal deterministic `SimulatedTrafficProvider`.
+- **Simulated Traffic:** Live data comes from the internal `SimulatedTrafficProvider` (a random walk seeded from the latest readings), not from physical sensors. An optional OSRM maps integration (`MAPS_ROUTING_ENABLED`, off by default) supplies free-flow travel times for route estimates.
+- **Forecast models:** The ML models were trained on the PeMS08 freeway dataset, not on the served urban corridor, so forecasts are indicative (see `docs/deployment.md` §20).
 - **Navigation:** The MapLibre visualization renders segment traffic states and route polylines but does not provide turn-by-turn user navigation.
 - **Polling:** The frontend currently utilizes TanStack Query polling (HTTP REST) to fetch real-time updates. WebSocket streaming is not yet implemented.
 

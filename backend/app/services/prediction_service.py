@@ -4,11 +4,12 @@ app/services/prediction_service.py
 Business logic layer for managing TrafficPredictions.
 
 Milestone 2 additions:
-  - run_forecast(): orchestrates ML training + inference for a segment,
-    then persists the result using the existing PENDING -> COMPLETED/FAILED
-    lifecycle.
+  - run_forecast(): validates the recent readings (12 x 5-minute cadence),
+    runs inference with the pre-trained models (no training at request time)
+    and persists the result using the PENDING -> COMPLETED/FAILED lifecycle.
 """
 import uuid
+from functools import partial
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 
@@ -18,9 +19,23 @@ from app.core.exceptions import (
     PredictionNotPendingError,
     PredictionTimeInPastError,
     SegmentNotFoundError,
+    ForecastModelsUnavailableError,
+    UnsupportedForecastHorizonError,
 )
+from app.core.config import settings
 from app.core.logging import get_logger
-from app.ml.feature_engineering import MIN_TRAINING_SAMPLES
+from app.ml.feature_engineering import (
+    REQUIRED_LOOKBACK_STEPS,
+    InsufficientRecentDataError,
+    resample_readings_to_window,
+)
+from starlette.concurrency import run_in_threadpool
+
+from app.ml.model_registry import (
+    SUPPORTED_HORIZONS,
+    ModelArtifactNotFoundError,
+    ModelArtifactValidationError,
+)
 from app.ml.prediction_engine import InsufficientTrainingDataError, PredictionEngine
 from app.models.prediction import PredictionStatus, TrafficPrediction
 from app.models.segment import CongestionLevel
@@ -32,9 +47,9 @@ from app.schemas.prediction import PredictionComplete, PredictionCreate
 logger = get_logger(__name__)
 
 # Maximum historical window to fetch for training (90 days)
-_TRAINING_WINDOW_DAYS = 90
+_LOOKBACK_MINUTES = 60  # 12 x 5-minute steps
 # Maximum readings to pull for training (caps memory usage)
-_TRAINING_MAX_READINGS = 2000
+_RECENT_MAX_READINGS = 2000  # safety bound for the ~75-minute fetch
 
 
 class PredictionService:
@@ -150,10 +165,10 @@ class PredictionService:
 
         Flow:
           1. Validate segment exists (non-deleted).
-          2. Fetch historical readings as training data.
+          2. Fetch the last ~75 minutes of readings.
           3. Validate sufficient data exists.
           4. Create TrafficPrediction record with status=PENDING.
-          5. Train PredictionEngine on historical readings.
+          5. Run the pre-trained models (in a worker thread).
           6. Determine inference context from the latest reading.
           7. Run inference.
           8. On success: update prediction to COMPLETED with results.
@@ -169,7 +184,9 @@ class PredictionService:
 
         Raises:
             SegmentNotFoundError:      Segment does not exist.
-            InsufficientReadingsError: Not enough readings to train.
+            InsufficientReadingsError: Recent readings do not cover the 12 x 5-minute lookback.
+            UnsupportedForecastHorizonError: Horizon is not 15, 30 or 60 minutes.
+            ForecastModelsUnavailableError: Models are not loaded (503).
         """
         if self._reading_repo is None:
             raise RuntimeError(
@@ -177,29 +194,41 @@ class PredictionService:
                 "Inject it via get_forecast_service dependency."
             )
 
-        # Step 1: Validate segment
+        # Step 1: Validate segment and horizon; make sure the models are loaded
+        if horizon_minutes not in SUPPORTED_HORIZONS:
+            raise UnsupportedForecastHorizonError(horizon_minutes, SUPPORTED_HORIZONS)
         segment = await self._segment_repo.get_by_id(segment_id)
         if not segment:
             raise SegmentNotFoundError(segment_id)
 
-        # Step 2: Fetch historical readings for training
+        # Step 2: Fetch only the readings the 60-minute lookback can use
+        # (AUDIT-022: previously up to 2,000 rows from 90 days to use 12).
         now = datetime.now(UTC)
-        from_dt = now - timedelta(days=_TRAINING_WINDOW_DAYS)
+        max_age = settings.forecast_max_reading_age_minutes
+        from_dt = now - timedelta(minutes=_LOOKBACK_MINUTES + max_age)
         readings = await self._reading_repo.get_all(
             segment_id=segment_id,
             from_dt=from_dt,
             to_dt=now,
-            limit=_TRAINING_MAX_READINGS,
+            limit=_RECENT_MAX_READINGS,
         )
 
-        # Step 3: Validate sufficient data
-        n_readings = len(readings)
-        if n_readings < MIN_TRAINING_SAMPLES:
+        # Step 3: Validate the data fills the model's 12 x 5-minute cadence (AUDIT-005)
+        try:
+            resample_readings_to_window(readings, now=now, max_staleness_minutes=max_age)
+        except InsufficientRecentDataError as exc:
             raise InsufficientReadingsError(
                 segment_id=segment_id,
-                actual=n_readings,
-                required=MIN_TRAINING_SAMPLES,
-            )
+                actual=exc.filled_buckets,
+                required=REQUIRED_LOOKBACK_STEPS,
+                reason=f"Cannot forecast segment {segment_id}: {exc}",
+            ) from exc
+
+        # Models must be loaded before a prediction record is created.
+        try:
+            engine = PredictionEngine()
+        except (ModelArtifactNotFoundError, ModelArtifactValidationError) as exc:
+            raise ForecastModelsUnavailableError() from exc
 
         # Step 4: Create PENDING prediction
         prediction_for = now + timedelta(minutes=horizon_minutes)
@@ -207,17 +236,24 @@ class PredictionService:
             segment_id=segment_id,
             prediction_for=prediction_for,
             horizon_minutes=horizon_minutes,
-            model_version=None,  # will be set after training
+            model_version=None,  # set from the model that produced the forecast
         )
 
         try:
             # Step 5: Execute inference using pre-trained production model
-            engine = PredictionEngine()
-            result = engine.predict_forecast(
-                readings=readings,
-                horizon_minutes=horizon_minutes,
-                speed_limit_kmh=segment.speed_limit_kmh,
-                segment_id_int=0,
+            # CPU-bound scikit-learn inference runs in a worker thread so it does
+            # not block the event loop (AUDIT-022).
+            result = await run_in_threadpool(
+                partial(
+                    engine.predict_forecast,
+                    readings=readings,
+                    horizon_minutes=horizon_minutes,
+                    speed_limit_kmh=segment.reference_speed_kmh,
+                    segment_id_int=0,
+                    now=now,
+                    max_staleness_minutes=max_age,
+                    local_utc_offset_minutes=settings.traffic_local_utc_offset_minutes,
+                )
             )
 
             # Resolve CongestionLevel enum member from string

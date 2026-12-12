@@ -26,6 +26,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.logging import get_logger
+from app.models.segment import TrafficSegment
 from app.models.route import Route, RouteSegment
 
 logger = get_logger(__name__)
@@ -193,7 +194,18 @@ class RouteRepository:
                 RouteSegment.segment_id == segment_id,
             )
         )
-        return result.scalar_one_or_none()
+        # first(): routes created before migration 0015 may hold duplicates.
+        return result.scalars().first()
+
+    async def get_route_segments_with_order(self, route_id: uuid.UUID) -> list[tuple[int, TrafficSegment]]:
+        """(sequence_order, segment) pairs of a route, in travel order (AUDIT-024)."""
+        result = await self._db.execute(
+            select(RouteSegment.sequence_order, TrafficSegment)
+            .join(TrafficSegment, TrafficSegment.id == RouteSegment.segment_id)
+            .where(RouteSegment.route_id == route_id, TrafficSegment.deleted_at.is_(None))
+            .order_by(RouteSegment.sequence_order.asc())
+        )
+        return [(row[0], row[1]) for row in result.all()]
 
     async def get_segment_ids_for_route(
         self, route_id: uuid.UUID

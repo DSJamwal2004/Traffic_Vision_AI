@@ -37,7 +37,7 @@ class ForecastRequest(BaseModel):
         default=60,
         gt=0,
         le=1440,
-        description="Minutes into the future to forecast (max 1440 = 24h).",
+        description="Minutes into the future to forecast. Supported: 15, 30 or 60 (other values return 422).",
     )
 
 

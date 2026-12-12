@@ -7,7 +7,7 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-green.svg)](https://fastapi.tiangolo.com)
 [![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.x_Async-red.svg)](https://sqlalchemy.org)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-14+-blue.svg)](https://postgresql.org)
-[![Tests](https://img.shields.io/badge/Pytest-367_Passed%20%7C%205_PG_Validated-brightgreen.svg)](tests/)
+[![Tests](https://img.shields.io/badge/Pytest-SQLite%20%2B%20PostgreSQL%20CI-brightgreen.svg)](tests/)
 [![Release](https://img.shields.io/badge/Release-v1.4.0_Milestone_4-success.svg)](docs/CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -24,11 +24,11 @@ Milestone 4 completes the production-readiness hardening, containerization, perf
 ## Key System Modules & Features
 
 - 🔐 **Authentication & RBAC**: JWT (HS256) bearer token authentication, bcrypt (12 rounds) password hashing, and 3-tier Role-Based Access Control (`ADMIN`, `TRAFFIC_CONTROLLER`, `PUBLIC_USER`).
-- 📹 **Traffic Camera Network**: IoT camera registry, status lifecycle (`ACTIVE`, `OFFLINE`, `MAINTENANCE`), GPS coordinates, and segment dependency guards.
-- 🛣️ **Road Segment Topology**: Spatial road segment definitions linking cameras, operational status (`ACTIVE`, `CONSTRUCTION`, `CLOSED`), and dynamic speed/congestion tracking.
+- 📹 **Traffic Camera Network**: IoT camera registry, status lifecycle (`ACTIVE`, `INACTIVE`, `MAINTENANCE`, `OFFLINE`), GPS coordinates, and segment dependency guards.
+- 🛣️ **Road Segment Topology**: Spatial road segment definitions linking cameras, operational status (`ACTIVE`, `INACTIVE`, `UNDER_MAINTENANCE`, `CLOSED`), and dynamic speed/congestion tracking.
 - 📊 **Time-Series Traffic Telemetry**: High-throughput ingestion of traffic observations (`BIGSERIAL` PK), append-only data architecture, vehicle counting, speed tracking, and window-function aggregations.
-- 🚨 **Incident Alerts & Notification Dispatch**: Multi-severity incident management with idempotent user notification generation and database-enforced uniqueness constraints (`uq_notifications_recipient_alert`).
-- 🔮 **Predictive Forecasting & AI Insights**: Machine-learning forecasting pipeline with dynamic feature extraction, regression model training, prediction horizon scheduling, and heuristic AI insight generation.
+- 🚨 **Incident Alerts & Notification Dispatch**: Multi-severity incident management with idempotent user notification generation and database-enforced uniqueness per recipient and event (`uq_notifications_recipient_event`): creation, escalation and incident updates each notify once.
+- 🔮 **Predictive Forecasting & AI Insights**: Pre-trained Random Forest models (15/30/60-minute horizons) fed by readings resampled to 5-minute steps; congestion from speed/limit ratio; per-prediction tree-agreement confidence; deterministic rule-based insights.
 - 🗺️ **Dynamic Multi-Segment Routes**: Multi-segment route definition, ordered intersection sequencing, travel-time estimation, and batch-optimized route comparisons (N+1 query elimination).
 - 📈 **Operational Analytics**: System snapshot summaries, hourly vehicle count aggregations (`date_trunc`), peak-hour detection, and direct SQL aggregations.
 - 🩺 **Production Health & Readiness**: Kubernetes/load-balancer-compatible endpoints (`/api/v1/health`, `/api/v1/health/live`, `/api/v1/health/ready`).
@@ -48,27 +48,21 @@ Milestone 4 completes the production-readiness hardening, containerization, perf
 
 ## Quickstart
 
-### Option A: Docker Compose (Recommended for Production / Deployment)
+### Option A: Docker image
 
-1. Clone the repository and navigate to the project directory:
-   ```bash
-   git clone https://github.com/springboardmentor01092s-tech/Team_4_Smart_Traffic_AI.git
-   cd Team_4_Smart_Traffic_AI
-   ```
+```bash
+# From the repository root (the image bakes in ml/artifacts and runs `alembic upgrade head` on start)
+docker build -f backend/Dockerfile -t trafficvision-backend .
+docker run --rm -p 8000:8000 \
+  -e APP_ENV=development \
+  -e DATABASE_URL="postgresql+asyncpg://postgres:postgres@host.docker.internal:5432/trafficvision" \
+  -e JWT_SECRET_KEY="dev-only-secret-change-me-0f3a9c7e1b5d4f2a8c6e0b9d7f1a3c5e" \
+  trafficvision-backend
+curl http://localhost:8000/api/v1/health/ready
+```
+The repository has no Docker Compose file; start PostgreSQL separately (locally or `docker run -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=trafficvision postgres:16`).
 
-2. Start PostgreSQL and FastAPI backend with automated migrations:
-   ```bash
-   docker compose up --build -d
-   ```
-
-3. Verify application health:
-   ```bash
-   curl http://localhost:8000/api/v1/health/ready
-   ```
-
-4. Access interactive API documentation:
-   - Swagger UI: `http://localhost:8000/docs`
-   - ReDoc: `http://localhost:8000/redoc`
+Interactive API documentation (disabled in production by default): `http://localhost:8000/docs`, `http://localhost:8000/redoc`.
 
 ---
 
@@ -85,9 +79,9 @@ Milestone 4 completes the production-readiness hardening, containerization, perf
    ```
 3. Install dependencies:
    ```bash
-   pip install -r requirements.txt
+   pip install -r requirements-dev.txt   # runtime + test tooling
    ```
-4. Configure environment:
+4. Configure environment (the copied file's local-development block is active):
    ```bash
    cp .env.example .env
    ```
@@ -109,11 +103,9 @@ Run the comprehensive pytest suite:
 pytest -v
 ```
 
-### Verified Test Results
-- **Collected**: 372 tests
-- **Passed**: 367 tests
-- **Skipped**: 5 tests (explicitly identified as SQLite `date_trunc` compatibility skips; 100% verified against PostgreSQL)
-- **Failures**: 0
+### Test results
+
+About 660 backend tests. On SQLite (default) the PostgreSQL-only `date_trunc` tests are skipped; CI also runs the whole suite on PostgreSQL 16 (`TEST_DATABASE_URL`).
 
 Run CI workflow locally or via GitHub Actions:
 ```bash

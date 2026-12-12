@@ -117,8 +117,9 @@ describe('AnalyticsWorkspace', () => {
     renderWithRole('PUBLIC_USER');
     
     // Total congested should be 2 (MODERATE) + 1 (HEAVY) + 1 (STANDSTILL) = 4
-    expect(screen.getByText('Total Congested')).toBeInTheDocument();
+    expect(screen.getByText('Congested now')).toBeInTheDocument();
     expect(screen.getByText('4')).toBeInTheDocument();
+    expect(screen.getByText('40% of the network moderate or worse')).toBeInTheDocument();
   });
 });
 

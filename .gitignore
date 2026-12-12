@@ -72,3 +72,7 @@ logs/
 *.sqlite
 *.db
 pgdata/
+
+# Frontend end-to-end test output (AUDIT-028)
+frontend/playwright-report/
+frontend/test-results/

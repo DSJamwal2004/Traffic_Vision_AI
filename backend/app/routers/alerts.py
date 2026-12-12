@@ -3,10 +3,9 @@ app/routers/alerts.py
 """
 import uuid
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, Query, Response, status
 
 from app.dependencies.alerts import get_alert_service
-from app.dependencies.auth import get_current_user, require_role
 from app.dependencies.auth import get_current_user, require_role
 from app.models.alert import AlertSeverity, AlertStatus, AlertType
 from app.models.user import User, UserRole
@@ -23,6 +22,7 @@ router = APIRouter(prefix="/alerts", tags=["Traffic Alerts"])
     dependencies=[Depends(get_current_user)],
 )
 async def list_alerts(
+    response: Response,
     segment_id: uuid.UUID | None = Query(default=None),
     status: AlertStatus | None = Query(default=None),
     severity: AlertSeverity | None = Query(default=None),
@@ -31,6 +31,10 @@ async def list_alerts(
     limit: int = Query(default=100, ge=1, le=500),
     service: AlertService = Depends(get_alert_service),
 ) -> list[AlertRead]:
+    """
+    Newest first. `X-Total-Count` carries the number of alerts matching the
+    filters (ignoring skip/limit) so clients can paginate (AUDIT-018).
+    """
     alerts = await service.list_alerts(
         segment_id=segment_id,
         status=status,
@@ -39,6 +43,10 @@ async def list_alerts(
         skip=skip,
         limit=limit,
     )
+    total = await service.count_alerts(
+        segment_id=segment_id, status=status, severity=severity, alert_type=alert_type
+    )
+    response.headers["X-Total-Count"] = str(total)
     return [AlertRead.model_validate(a) for a in alerts]
 
 

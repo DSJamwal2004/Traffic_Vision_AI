@@ -11,6 +11,8 @@ service or repository layer.
 """
 from pydantic import BaseModel, EmailStr, Field, field_validator
 
+from app.core.security import password_byte_length_error
+
 
 class RegisterRequest(BaseModel):
     """Request body for POST /api/v1/auth/register."""
@@ -32,7 +34,7 @@ class RegisterRequest(BaseModel):
         min_length=8,
         max_length=128,
         examples=["Str0ng!Password"],
-        description="Plain-text password. Must be 8–128 characters.",
+        description="Plain-text password: 8–128 characters and at most 72 bytes UTF-8 (bcrypt limit).",
     )
 
     @field_validator("password")
@@ -43,6 +45,9 @@ class RegisterRequest(BaseModel):
         has_digit = any(c.isdigit() for c in v)
         if not (has_letter and has_digit):
             raise ValueError("Password must contain at least one letter and one digit.")
+        byte_error = password_byte_length_error(v)
+        if byte_error:
+            raise ValueError(byte_error)
         return v
 
     @field_validator("full_name")

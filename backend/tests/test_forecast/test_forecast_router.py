@@ -52,7 +52,9 @@ async def _seed_readings(
             average_speed_kmh=10.0 + i * 3.5,
             congestion_level=congestion_levels[i % 5],
             occupancy_percent=0.1 + (i % 10) * 0.08,
-            recorded_at=base - timedelta(hours=i),
+            # 5-minute cadence: forecasts need data in each of the last 12 five-minute
+            # intervals (AUDIT-005); hourly-spaced history is rejected.
+            recorded_at=base - timedelta(minutes=5 * i),
         )
     await test_db.commit()
 

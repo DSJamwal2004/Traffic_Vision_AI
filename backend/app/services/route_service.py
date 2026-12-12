@@ -26,18 +26,25 @@ This service is HTTP-agnostic.  No FastAPI, no Request, no Response.
 Dependencies are injected via the constructor and the DI factory
 in app/dependencies/routes.py.
 """
+import math
+import time
 import uuid
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from app.core.exceptions import (
+    MapsProviderError,
     NoViableRouteError,
+    RouteNotContiguousError,
     RouteNotFoundError,
+    RouteSegmentAlreadyPresentError,
     RouteSequenceConflictError,
     SegmentNotFoundError,
     SegmentNotInRouteError,
 )
+from app.core.config import settings
 from app.core.logging import get_logger
+from app.adapters.maps_adapter import MapsAdapterProtocol
 from app.models.route import Route, RouteSegment
 from app.models.segment import CongestionLevel
 from app.repositories.reading_repository import ReadingRepository
@@ -93,11 +100,14 @@ class RouteService:
         segment_repo: SegmentRepository,
         reading_repo: ReadingRepository,
         prediction_repo: "PredictionRepository | None" = None,
+        maps_adapter: "MapsAdapterProtocol | None" = None,
     ) -> None:
         self._route_repo = route_repo
         self._segment_repo = segment_repo
         self._reading_repo = reading_repo
         self._prediction_repo = prediction_repo
+        self._maps = maps_adapter
+        self._maps_failed = False
 
     # ── Read operations ───────────────────────────────────────────────────────
 
@@ -250,10 +260,16 @@ class RouteService:
                     worst_rank = rank
                     worst_level = reading.congestion_level
             else:
-                speed_kmh = float(segment.speed_limit_kmh)
+                speed_kmh = segment.reference_speed_kmh
                 data_source = "speed_limit"
                 if speed_kmh <= 0:
                     speed_kmh = 50.0  # absolute fallback
+                provider_minutes = await self._provider_free_flow_minutes(segment)
+                if provider_minutes:
+                    # Maps provider free-flow time (AUDIT-021): road-network distance
+                    # and typical speeds instead of the posted limit.
+                    speed_kmh = segment.length_km / (provider_minutes / 60.0)
+                    data_source = "maps_provider"
 
             seg_minutes = (segment.length_km / speed_kmh) * 60.0
             total_minutes += seg_minutes
@@ -436,13 +452,87 @@ class RouteService:
         taken = await self._route_repo.check_sequence_order_taken(route_id, data.sequence_order)
         if taken:
             raise RouteSequenceConflictError(route_id, data.sequence_order)
+        if await self._route_repo.get_route_segment(route_id, data.segment_id) is not None:
+            raise RouteSegmentAlreadyPresentError(route_id, data.segment_id)
+        if settings.route_contiguity_max_gap_km is not None:
+            await self._check_contiguity(route_id, segment, data.sequence_order)
 
         join_row = await self._route_repo.add_segment(
             route_id=route_id,
             segment_id=data.segment_id,
             sequence_order=data.sequence_order,
         )
+        await self._recalculate_distance(route)
         return join_row
+
+    # ── Maps provider (AUDIT-021, opt-in) ───────────────────────────────────
+
+    async def _provider_free_flow_minutes(self, segment: object) -> float | None:
+        """Free-flow minutes for a segment from the maps provider, cached per geometry.
+        Returns None when no provider is configured or it fails (caller falls back)."""
+        global _MAPS_OPEN_UNTIL
+        if self._maps is None or self._maps_failed or time.monotonic() < _MAPS_OPEN_UNTIL:
+            return None  # disabled, or circuit open after a recent provider failure
+        key = (segment.start_latitude, segment.start_longitude, segment.end_latitude, segment.end_longitude)
+        now = time.monotonic()
+        cached = _MAPS_CACHE.get(key)
+        if cached and cached[1] > now:
+            return cached[0]
+        try:
+            info = await self._maps.get_route(
+                origin_lat=segment.start_latitude, origin_lng=segment.start_longitude,
+                dest_lat=segment.end_latitude, dest_lng=segment.end_longitude,
+            )
+        except MapsProviderError as exc:
+            # Negative-cache the failure and stop calling the provider for the rest
+            # of this request, so an outage cannot cost N segments x timeout.
+            logger.warning("Maps provider unavailable; using speed limit | segment=%s | %s", segment.id, exc)
+            self._maps_failed = True
+            _MAPS_OPEN_UNTIL = now + _MAPS_FAILURE_TTL_SECONDS  # process-wide circuit breaker
+            _MAPS_CACHE[key] = (None, now + _MAPS_FAILURE_TTL_SECONDS)
+            if len(_MAPS_CACHE) > _MAPS_CACHE_MAX_ENTRIES:
+                _MAPS_CACHE.clear()
+            return None
+        minutes = info.duration_minutes if info.duration_seconds > 0 else None
+        if len(_MAPS_CACHE) > _MAPS_CACHE_MAX_ENTRIES:
+            _MAPS_CACHE.clear()  # bounded; geometry keys are few in practice
+        _MAPS_CACHE[key] = (minutes, now + settings.maps_cache_ttl_seconds)
+        return minutes
+
+    # ── Route integrity helpers (AUDIT-024) ─────────────────────────────────
+
+    async def _ordered_members(self, route_id: uuid.UUID) -> list[tuple[int, object]]:
+        rows = await self._route_repo.get_route_segments_with_order(route_id)
+        return [(order, seg) for order, seg in rows]
+
+    async def _recalculate_distance(self, route: Route) -> None:
+        """total_distance_km follows the member segments once a route has any."""
+        members = await self._ordered_members(route.id)
+        if members:
+            total = round(sum(float(seg.length_km) for _, seg in members), 3)
+            if total > 0 and total != route.total_distance_km:
+                await self._route_repo.update(route, total_distance_km=total, updated_at=datetime.now(UTC))
+
+    async def _check_contiguity(self, route_id: uuid.UUID, segment: object, order: int) -> None:
+        max_gap = float(settings.route_contiguity_max_gap_km)  # type: ignore[arg-type]
+        members = await self._ordered_members(route_id)
+        before = [seg for o, seg in members if o < order]
+        after = [seg for o, seg in members if o > order]
+        if before:
+            prev = before[-1]
+            gap = _gap_km(prev.end_latitude, prev.end_longitude, segment.start_latitude, segment.start_longitude)
+            if gap > max_gap:
+                raise RouteNotContiguousError(
+                    f"Segment does not start where the previous segment ends ({gap:.2f} km apart; "
+                    f"limit {max_gap} km)."
+                )
+        if after:
+            nxt = after[0]
+            gap = _gap_km(segment.end_latitude, segment.end_longitude, nxt.start_latitude, nxt.start_longitude)
+            if gap > max_gap:
+                raise RouteNotContiguousError(
+                    f"Segment does not end where the next segment starts ({gap:.2f} km apart; limit {max_gap} km)."
+                )
 
     async def remove_segment_from_route(
         self,
@@ -461,6 +551,7 @@ class RouteService:
             raise SegmentNotInRouteError(route_id, segment_id)
 
         await self._route_repo.remove_segment(route_id, segment_id)
+        await self._recalculate_distance(route)
 
     async def delete_route(self, route_id: uuid.UUID) -> None:
         """
@@ -472,3 +563,19 @@ class RouteService:
 
         await self._route_repo.soft_delete(route)
         logger.warning("Route soft-deleted | id=%s | name=%r", route_id, route.name)
+
+
+def _gap_km(lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+    """Great-circle distance in km between two points."""
+    r = 6371.0
+    p1, p2 = math.radians(lat1), math.radians(lat2)
+    dp, dl = p2 - p1, math.radians(lon2 - lon1)
+    a = math.sin(dp / 2) ** 2 + math.cos(p1) * math.cos(p2) * math.sin(dl / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(a))
+
+
+# Per-process cache of provider free-flow durations keyed by segment geometry.
+_MAPS_CACHE: dict[tuple[float, float, float, float], tuple[float | None, float]] = {}
+_MAPS_FAILURE_TTL_SECONDS = 60.0
+_MAPS_OPEN_UNTIL = 0.0  # monotonic time until which the provider is not called
+_MAPS_CACHE_MAX_ENTRIES = 10_000

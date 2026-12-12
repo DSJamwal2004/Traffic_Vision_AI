@@ -1,7 +1,7 @@
 import { useSegmentHistory } from '../../../api/queries';
 import { Spinner } from '../../../components/ui/Spinner';
 import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
-import { BarChart2 } from 'lucide-react';
+
 
 export function HistoryChart({ segmentId }: { segmentId: string }) {
   const { data: history, isLoading, isError } = useSegmentHistory(segmentId);
@@ -29,28 +29,26 @@ export function HistoryChart({ segmentId }: { segmentId: string }) {
   }));
 
   return (
-    <div className="border border-slate-800 rounded-lg bg-slate-950 p-4">
-      <h3 className="text-sm font-semibold text-slate-300 mb-4 flex items-center gap-2">
-        <BarChart2 className="w-4 h-4" /> History (Last 24h)
-      </h3>
+    <div>
+      <h3 className="mb-3 font-display text-lg font-semibold tracking-wide text-slate-100">Last 24 hours</h3>
       
       <div className="h-48 w-full">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={chartData} margin={{ top: 5, right: 0, left: -20, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#334155" vertical={false} />
+            <CartesianGrid strokeDasharray="3 3" stroke="#2a2f35" vertical={false} />
             <XAxis 
               dataKey="time" 
-              stroke="#64748b" 
+              stroke="#80888f" 
               fontSize={10} 
               tickMargin={8}
               minTickGap={30}
             />
             <YAxis 
               yAxisId="left" 
-              stroke="#3b82f6" 
+              stroke="#4a7fea" 
               fontSize={10} 
               tickFormatter={(val) => `${val}`}
-              label={{ value: 'Vehicles', angle: -90, position: 'insideLeft', fill: '#64748b', fontSize: 10 }}
+              label={{ value: 'Vehicles', angle: -90, position: 'insideLeft', fill: '#80888f', fontSize: 10 }}
             />
             <YAxis 
               yAxisId="right" 
@@ -58,13 +56,13 @@ export function HistoryChart({ segmentId }: { segmentId: string }) {
               stroke="#10b981" 
               fontSize={10} 
               tickFormatter={(val) => `${val}`}
-              label={{ value: 'km/h', angle: 90, position: 'insideRight', fill: '#64748b', fontSize: 10 }}
+              label={{ value: 'km/h', angle: 90, position: 'insideRight', fill: '#80888f', fontSize: 10 }}
             />
             <Tooltip 
-              contentStyle={{ backgroundColor: '#0f172a', borderColor: '#1e293b', fontSize: '12px', color: '#f8fafc' }}
+              contentStyle={{ backgroundColor: '#1a1d21', borderColor: '#3d434a', fontSize: '12px', color: '#f8fafc' }}
               itemStyle={{ color: '#e2e8f0' }}
             />
-            <Line yAxisId="left" type="monotone" dataKey="volume" stroke="#3b82f6" name="Volume" strokeWidth={2} dot={false} />
+            <Line yAxisId="left" type="monotone" dataKey="volume" stroke="#4a7fea" name="Volume" strokeWidth={2} dot={false} />
             <Line yAxisId="right" type="monotone" dataKey="speed" stroke="#10b981" name="Speed (km/h)" strokeWidth={2} dot={false} />
           </LineChart>
         </ResponsiveContainer>

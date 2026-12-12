@@ -32,6 +32,8 @@ from app.schemas.route import (
 )
 from app.services.route_service import RouteService
 
+MAX_COMPARE_ROUTES = 10
+
 router = APIRouter(prefix="/routes", tags=["Routes"])
 
 
@@ -43,7 +45,11 @@ router = APIRouter(prefix="/routes", tags=["Routes"])
 async def compare_routes(
     route_ids: Annotated[
         list[uuid.UUID],
-        Query(description="Comma-separated list of route UUIDs to compare (min 1)"),
+        Query(
+            min_length=1,
+            max_length=MAX_COMPARE_ROUTES,
+            description=f"Route UUIDs to compare (1-{MAX_COMPARE_ROUTES}; AUDIT-022 bounds the work per request)",
+        ),
     ],
     service: RouteService = Depends(get_route_service),
     current_user: User = Depends(get_current_user),

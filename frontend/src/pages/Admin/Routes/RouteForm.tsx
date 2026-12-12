@@ -2,6 +2,7 @@ import { useForm } from 'react-hook-form';
 import { Route as RouteIcon, AlertCircle } from 'lucide-react';
 import type { RouteRead } from '../../../api/models';
 import { useCreateRoute, useUpdateRoute } from '../../../api/queries';
+import { fieldErrorsFrom } from '../../../api/errors';
 
 interface RouteFormProps {
   initialData?: RouteRead;
@@ -43,18 +44,9 @@ export function RouteForm({ initialData, onSuccess, onCancel }: RouteFormProps) 
       }
       reset();
       onSuccess();
-    } catch (err: any) {
-      if (err.response?.status === 422 && err.response.data?.detail) {
-        const details = err.response.data.detail;
-        if (Array.isArray(details)) {
-          details.forEach(detail => {
-            const field = detail.loc?.[detail.loc.length - 1];
-            if (field) {
-              setError(field as any, { message: detail.msg });
-            }
-          });
-        }
-      }
+    } catch (err: unknown) {
+      // Show backend field errors next to their inputs (422 { errors: [{ field, message }] }).
+      fieldErrorsFrom(err).forEach(({ field, message }) => setError(field as any, { message }));
     }
   };
 
@@ -80,10 +72,10 @@ export function RouteForm({ initialData, onSuccess, onCancel }: RouteFormProps) 
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
         <div className="space-y-2">
-          <label className="text-sm font-medium text-slate-300">Route Name *</label>
-          <input
+          <label htmlFor="routeform-route-name" className="field-label">Route Name *</label>
+          <input id="routeform-route-name"
             {...register('name', { required: 'Name is required', minLength: { value: 2, message: 'Minimum 2 characters' } })}
-            className={`w-full bg-slate-950 border ${errors.name ? 'border-red-500' : 'border-slate-800'} rounded-md px-3 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50`}
+            className={`field ${errors.name ? "field-error" : ""}`}
             placeholder="e.g. Northern Commute"
           />
           {errors.name && <p className="text-red-500 text-xs mt-1">{errors.name.message}</p>}
@@ -91,31 +83,31 @@ export function RouteForm({ initialData, onSuccess, onCancel }: RouteFormProps) 
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-300">Origin Name *</label>
-            <input
+            <label htmlFor="routeform-origin-name" className="field-label">Origin Name *</label>
+            <input id="routeform-origin-name"
               {...register('origin_name', { required: 'Required' })}
-              className={`w-full bg-slate-950 border ${errors.origin_name ? 'border-red-500' : 'border-slate-800'} rounded-md px-3 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50`}
+              className={`field ${errors.origin_name ? "field-error" : ""}`}
               placeholder="e.g. Suburbia"
             />
             {errors.origin_name && <p className="text-red-500 text-xs mt-1">{errors.origin_name.message}</p>}
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-300">Destination Name *</label>
-            <input
+            <label htmlFor="routeform-destination-name" className="field-label">Destination Name *</label>
+            <input id="routeform-destination-name"
               {...register('destination_name', { required: 'Required' })}
-              className={`w-full bg-slate-950 border ${errors.destination_name ? 'border-red-500' : 'border-slate-800'} rounded-md px-3 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50`}
+              className={`field ${errors.destination_name ? "field-error" : ""}`}
               placeholder="e.g. Downtown"
             />
             {errors.destination_name && <p className="text-red-500 text-xs mt-1">{errors.destination_name.message}</p>}
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-300">Total Distance (km) *</label>
-            <input
+            <label htmlFor="routeform-total-distance-km" className="field-label">Total Distance (km) *</label>
+            <input id="routeform-total-distance-km"
               type="number" step="any"
               {...register('total_distance_km', { required: 'Required', min: 0.1, valueAsNumber: true })}
-              className={`w-full bg-slate-950 border ${errors.total_distance_km ? 'border-red-500' : 'border-slate-800'} rounded-md px-3 py-2 text-white`}
+              className={`field ${errors.total_distance_km ? "field-error" : ""}`}
             />
             {errors.total_distance_km && <p className="text-red-500 text-xs mt-1">{errors.total_distance_km.message}</p>}
           </div>
@@ -139,14 +131,14 @@ export function RouteForm({ initialData, onSuccess, onCancel }: RouteFormProps) 
             type="button"
             onClick={onCancel}
             disabled={isPending}
-            className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white transition-colors disabled:opacity-50"
+            className="btn btn-ghost"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={isPending}
-            className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors disabled:opacity-50 flex items-center justify-center min-w-[120px]"
+            className="btn btn-primary min-w-[120px]"
           >
             {isPending ? (
               <div className="w-5 h-5 border-2 border-white/20 border-t-white rounded-full animate-spin" />

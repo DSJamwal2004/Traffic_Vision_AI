@@ -8,7 +8,7 @@ Guarantees 100% mathematical and ordering parity with offline training.
 """
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from typing import TYPE_CHECKING, Sequence
 
 import numpy as np
@@ -189,41 +189,129 @@ def extract_features_for_single_window(
     return np.array(features, dtype=np.float64)
 
 
+LOOKBACK_BUCKET_MINUTES: int = 5
+# Interior 5-minute steps that may be empty and are then linearly interpolated.
+MAX_INTERPOLATED_STEPS: int = 2
+
+
+class InsufficientRecentDataError(ValueError):
+    """Recent readings cannot fill the 12 x 5-minute lookback window (AUDIT-005)."""
+
+    def __init__(self, message: str, *, filled_buckets: int = 0) -> None:
+        super().__init__(message)
+        self.filled_buckets = filled_buckets
+
+
+def _as_utc(ts: datetime) -> datetime:
+    return ts.replace(tzinfo=timezone.utc) if ts.tzinfo is None else ts.astimezone(timezone.utc)
+
+
+def resample_readings_to_window(
+    readings: Sequence["TrafficReading"],
+    *,
+    now: datetime,
+    max_staleness_minutes: float,
+    steps: int = REQUIRED_LOOKBACK_STEPS,
+    bucket_minutes: int = LOOKBACK_BUCKET_MINUTES,
+) -> tuple[np.ndarray, datetime]:
+    """
+    Resample raw readings onto the cadence the models were trained on (AUDIT-005).
+
+    The models expect 12 consecutive 5-minute steps (60 minutes). Live readings
+    arrive every few seconds (ingestion) or irregularly (manual), so taking the
+    "last 12 rows" mis-specifies every lag feature. Each reading is averaged into
+    the nearest of 12 steps spaced 5 minutes apart ending at the newest reading
+    (tolerating clock jitter); the newest and oldest steps must have data, at most
+    MAX_INTERPOLATED_STEPS interior steps may be empty (interpolated), and the
+    newest reading must be at most `max_staleness_minutes` old.
+
+    Returns (window of shape (12, 3) [volume, occupancy, speed], cutoff time UTC).
+    """
+    if not readings:
+        raise InsufficientRecentDataError("No traffic readings are available for this segment.")
+    ordered = sorted(readings, key=lambda r: _as_utc(r.recorded_at))
+    cutoff = _as_utc(ordered[-1].recorded_at)
+    age_minutes = (_as_utc(now) - cutoff).total_seconds() / 60.0
+    if age_minutes > max_staleness_minutes:
+        raise InsufficientRecentDataError(
+            f"The newest reading is {age_minutes:.0f} minutes old; forecasts need data from the "
+            f"last {max_staleness_minutes:.0f} minutes."
+        )
+
+    # Each reading is assigned to the NEAREST 5-minute step behind the newest
+    # reading (step 0 = newest ... step 11 = oldest), so clock jitter of up to
+    # +/- half a step never moves a reading out of its interval.
+    width = timedelta(minutes=bucket_minutes)
+    sums = np.zeros((steps, 3))
+    counts = np.zeros(steps)
+    for r in ordered:
+        steps_back = int(np.floor((cutoff - _as_utc(r.recorded_at)) / width + 0.5))
+        if not 0 <= steps_back < steps:
+            continue
+        idx = steps - 1 - steps_back
+        sums[idx] += (
+            float(r.vehicle_count),
+            float(r.occupancy_percent) if r.occupancy_percent is not None else 0.0,
+            float(r.average_speed_kmh),
+        )
+        counts[idx] += 1
+
+    filled = counts > 0
+    n_filled = int(filled.sum())
+    missing_interior = int((~filled[1:-1]).sum())
+    if not (filled[0] and filled[-1]) or missing_interior > MAX_INTERPOLATED_STEPS:
+        raise InsufficientRecentDataError(
+            f"Forecasts need readings covering the last {steps} {bucket_minutes}-minute intervals; "
+            f"only {n_filled} of {steps} have data (at most {MAX_INTERPOLATED_STEPS} interior gaps "
+            f"can be interpolated).",
+            filled_buckets=n_filled,
+        )
+    window = np.zeros((steps, 3))
+    window[filled] = sums[filled] / counts[filled][:, None]
+    if missing_interior:
+        # Short interior gaps: linear interpolation between neighbouring steps.
+        positions = np.arange(steps)
+        for col in range(3):
+            window[~filled, col] = np.interp(positions[~filled], positions[filled], window[filled, col])
+    return window, cutoff
+
+
 def build_runtime_features_from_readings(
     readings: Sequence["TrafficReading"],
     segment_id_int: int = 0,
+    *,
+    now: datetime | None = None,
+    max_staleness_minutes: float = 15.0,
+    local_utc_offset_minutes: int = 0,
+    speed_scale: float = 1.0,
 ) -> np.ndarray:
     """
-    Build a 2D feature matrix of shape (1, 44) from historical TrafficReading ORM objects.
+    Build the (1, 44) feature matrix from raw readings.
 
-    Args:
-        readings: Sequence of TrafficReading objects (must contain at least 12 readings).
-        segment_id_int: Integer segment ID.
+    `speed_scale` multiplies every resampled speed before the features are built.
+    All speed features (lags, rolling mean/std/min/max, deltas) are linear in
+    speed, so this is exactly the features of the scaled series. The forecast
+    engine uses it to map a road onto the training data's speed scale.
 
-    Returns:
-        numpy array of shape (1, 44).
+    Readings are resampled to 12 x 5-minute buckets (AUDIT-005). Calendar
+    features use the corridor's local clock time (`local_utc_offset_minutes`),
+    matching training data whose timestamps were local time (AUDIT-006).
     """
-    if len(readings) < REQUIRED_LOOKBACK_STEPS:
-        raise ValueError(
-            f"Insufficient traffic history: {len(readings)} readings available, "
-            f"{REQUIRED_LOOKBACK_STEPS} required for 60-minute lookback."
-        )
-
-    # Sort chronologically (oldest to newest)
-    sorted_readings = sorted(readings, key=lambda r: r.recorded_at)
-    # Take the latest 12 readings
-    window_readings = sorted_readings[-REQUIRED_LOOKBACK_STEPS:]
-
-    vols = [float(r.vehicle_count) for r in window_readings]
-    occs = [float(r.occupancy_percent) if r.occupancy_percent is not None else 0.0 for r in window_readings]
-    spds = [float(r.average_speed_kmh) for r in window_readings]
-
-    window_matrix = np.column_stack([vols, occs, spds])
-    cutoff_ts = window_readings[-1].recorded_at
-
+    # Freshness is a serving policy enforced by the forecast service, which passes
+    # `now`. Without it (backtests, offline evaluation) the newest reading is the
+    # reference time and only the 5-minute cadence is checked.
+    reference = now or max(_as_utc(r.recorded_at) for r in readings) if readings else now
+    window_matrix, cutoff_utc = resample_readings_to_window(
+        readings,
+        now=reference or datetime.now(timezone.utc),
+        max_staleness_minutes=max_staleness_minutes,
+    )
+    if speed_scale != 1.0:
+        window_matrix[:, 2] *= speed_scale
+    local_cutoff = (cutoff_utc + timedelta(minutes=local_utc_offset_minutes)).replace(tzinfo=None)
     feats_1d = extract_features_for_single_window(
         window_series=window_matrix,
-        cutoff_timestamp=cutoff_ts,
+        cutoff_timestamp=local_cutoff,
         segment_id=segment_id_int,
     )
     return feats_1d.reshape(1, -1)
@@ -231,9 +319,11 @@ def build_runtime_features_from_readings(
 
 # ── Congestion Classification Threshold Helper ───────────────────────────────
 
-def classify_congestion(predicted_speed: float, speed_limit_kmh: int) -> str:
+def classify_congestion(predicted_speed: float, speed_limit_kmh: float) -> str:
     """
-    Classify a predicted speed into a CongestionLevel string value relative to speed limit.
+    Classify a speed into a CongestionLevel relative to the road's reference speed:
+    the posted limit, or the measured free-flow speed when a live provider gives one
+    (TrafficSegment.reference_speed_kmh).
 
     Thresholds:
       FREE_FLOW  : speed > 80% of limit

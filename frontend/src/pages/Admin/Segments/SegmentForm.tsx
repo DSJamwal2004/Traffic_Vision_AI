@@ -2,6 +2,7 @@ import { useForm } from 'react-hook-form';
 import { MapPin, AlertCircle } from 'lucide-react';
 import type { SegmentCreate, SegmentRead } from '../../../api/models';
 import { useCreateSegment, useUpdateSegment, useCameras } from '../../../api/queries';
+import { fieldErrorsFrom } from '../../../api/errors';
 
 interface SegmentFormProps {
   initialData?: SegmentRead;
@@ -40,18 +41,9 @@ export function SegmentForm({ initialData, onSuccess, onCancel }: SegmentFormPro
       }
       reset();
       onSuccess();
-    } catch (err: any) {
-      if (err.response?.status === 422 && err.response.data?.detail) {
-        const details = err.response.data.detail;
-        if (Array.isArray(details)) {
-          details.forEach(detail => {
-            const field = detail.loc?.[detail.loc.length - 1];
-            if (field) {
-              setError(field as any, { message: detail.msg });
-            }
-          });
-        }
-      }
+    } catch (err: unknown) {
+      // Show backend field errors next to their inputs (422 { errors: [{ field, message }] }).
+      fieldErrorsFrom(err).forEach(({ field, message }) => setError(field as any, { message }));
     }
   };
 
@@ -77,10 +69,10 @@ export function SegmentForm({ initialData, onSuccess, onCancel }: SegmentFormPro
 
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
         <div className="space-y-2">
-          <label className="text-sm font-medium text-slate-300">Segment Name *</label>
-          <input
+          <label htmlFor="segmentform-segment-name" className="field-label">Segment Name *</label>
+          <input id="segmentform-segment-name"
             {...register('name', { required: 'Name is required', minLength: { value: 2, message: 'Minimum 2 characters' } })}
-            className={`w-full bg-slate-950 border ${errors.name ? 'border-red-500' : 'border-slate-800'} rounded-md px-3 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50`}
+            className={`field ${errors.name ? "field-error" : ""}`}
             placeholder="e.g. NH-1 Sector 14 to Sector 18"
           />
           {errors.name && <p className="text-red-500 text-xs mt-1">{errors.name.message}</p>}
@@ -88,106 +80,106 @@ export function SegmentForm({ initialData, onSuccess, onCancel }: SegmentFormPro
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-300">Start Point *</label>
-            <input
+            <label htmlFor="segmentform-start-point" className="field-label">Start Point *</label>
+            <input id="segmentform-start-point"
               {...register('start_point', { required: 'Required' })}
-              className={`w-full bg-slate-950 border ${errors.start_point ? 'border-red-500' : 'border-slate-800'} rounded-md px-3 py-2 text-white focus:outline-none`}
+              className={`field ${errors.start_point ? "field-error" : ""}`}
             />
             {errors.start_point && <p className="text-red-500 text-xs mt-1">{errors.start_point.message}</p>}
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-300">End Point *</label>
-            <input
+            <label htmlFor="segmentform-end-point" className="field-label">End Point *</label>
+            <input id="segmentform-end-point"
               {...register('end_point', { required: 'Required' })}
-              className={`w-full bg-slate-950 border ${errors.end_point ? 'border-red-500' : 'border-slate-800'} rounded-md px-3 py-2 text-white focus:outline-none`}
+              className={`field ${errors.end_point ? "field-error" : ""}`}
             />
             {errors.end_point && <p className="text-red-500 text-xs mt-1">{errors.end_point.message}</p>}
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-300">Start Latitude *</label>
-            <input
+            <label htmlFor="segmentform-start-latitude" className="field-label">Start Latitude *</label>
+            <input id="segmentform-start-latitude"
               type="number" step="any"
               {...register('start_latitude', { required: 'Required', min: -90, max: 90, valueAsNumber: true })}
-              className={`w-full bg-slate-950 border ${errors.start_latitude ? 'border-red-500' : 'border-slate-800'} rounded-md px-3 py-2 text-white`}
+              className={`field ${errors.start_latitude ? "field-error" : ""}`}
             />
             {errors.start_latitude && <p className="text-red-500 text-xs mt-1">{errors.start_latitude.message}</p>}
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-300">Start Longitude *</label>
-            <input
+            <label htmlFor="segmentform-start-longitude" className="field-label">Start Longitude *</label>
+            <input id="segmentform-start-longitude"
               type="number" step="any"
               {...register('start_longitude', { required: 'Required', min: -180, max: 180, valueAsNumber: true })}
-              className={`w-full bg-slate-950 border ${errors.start_longitude ? 'border-red-500' : 'border-slate-800'} rounded-md px-3 py-2 text-white`}
+              className={`field ${errors.start_longitude ? "field-error" : ""}`}
             />
             {errors.start_longitude && <p className="text-red-500 text-xs mt-1">{errors.start_longitude.message}</p>}
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-300">End Latitude *</label>
-            <input
+            <label htmlFor="segmentform-end-latitude" className="field-label">End Latitude *</label>
+            <input id="segmentform-end-latitude"
               type="number" step="any"
               {...register('end_latitude', { required: 'Required', min: -90, max: 90, valueAsNumber: true })}
-              className={`w-full bg-slate-950 border ${errors.end_latitude ? 'border-red-500' : 'border-slate-800'} rounded-md px-3 py-2 text-white`}
+              className={`field ${errors.end_latitude ? "field-error" : ""}`}
             />
             {errors.end_latitude && <p className="text-red-500 text-xs mt-1">{errors.end_latitude.message}</p>}
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-300">End Longitude *</label>
-            <input
+            <label htmlFor="segmentform-end-longitude" className="field-label">End Longitude *</label>
+            <input id="segmentform-end-longitude"
               type="number" step="any"
               {...register('end_longitude', { required: 'Required', min: -180, max: 180, valueAsNumber: true })}
-              className={`w-full bg-slate-950 border ${errors.end_longitude ? 'border-red-500' : 'border-slate-800'} rounded-md px-3 py-2 text-white`}
+              className={`field ${errors.end_longitude ? "field-error" : ""}`}
             />
             {errors.end_longitude && <p className="text-red-500 text-xs mt-1">{errors.end_longitude.message}</p>}
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-300">Length (km) *</label>
-            <input
+            <label htmlFor="segmentform-length-km" className="field-label">Length (km) *</label>
+            <input id="segmentform-length-km"
               type="number" step="any"
               {...register('length_km', { required: 'Required', min: 0.1, valueAsNumber: true })}
-              className={`w-full bg-slate-950 border ${errors.length_km ? 'border-red-500' : 'border-slate-800'} rounded-md px-3 py-2 text-white`}
+              className={`field ${errors.length_km ? "field-error" : ""}`}
             />
             {errors.length_km && <p className="text-red-500 text-xs mt-1">{errors.length_km.message}</p>}
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-300">Speed Limit (km/h) *</label>
-            <input
+            <label htmlFor="segmentform-speed-limit-km-h" className="field-label">Speed Limit (km/h) *</label>
+            <input id="segmentform-speed-limit-km-h"
               type="number"
               {...register('speed_limit_kmh', { required: 'Required', min: 1, max: 300, valueAsNumber: true })}
-              className={`w-full bg-slate-950 border ${errors.speed_limit_kmh ? 'border-red-500' : 'border-slate-800'} rounded-md px-3 py-2 text-white`}
+              className={`field ${errors.speed_limit_kmh ? "field-error" : ""}`}
             />
             {errors.speed_limit_kmh && <p className="text-red-500 text-xs mt-1">{errors.speed_limit_kmh.message}</p>}
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-300">Associated Camera</label>
-            <select
+            <label htmlFor="segmentform-associated-camera" className="field-label">Associated Camera</label>
+            <select id="segmentform-associated-camera"
               {...register('camera_id')}
-              className="w-full bg-slate-950 border border-slate-800 rounded-md px-3 py-2 text-white focus:outline-none appearance-none"
+              className="field"
             >
               <option value="">None</option>
               {cameras?.map(cam => (
-                <option key={cam.id} value={cam.id}>{cam.name} ({cam.status})</option>
+                <option key={cam.id} value={cam.id}>{cam.name}{cam.status !== 'ACTIVE' ? ` (${cam.status.toLowerCase()})` : ''}</option>
               ))}
             </select>
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-300">Status</label>
-            <select
+            <label htmlFor="segmentform-status" className="field-label">Status</label>
+            <select id="segmentform-status"
               {...register('status')}
-              className="w-full bg-slate-950 border border-slate-800 rounded-md px-3 py-2 text-white focus:outline-none appearance-none"
+              className="field"
             >
-              <option value="ACTIVE">ACTIVE</option>
-              <option value="INACTIVE">INACTIVE</option>
-              <option value="MAINTENANCE">MAINTENANCE</option>
-              <option value="CLOSED">CLOSED</option>
+              <option value="ACTIVE">Active</option>
+              <option value="INACTIVE">Inactive</option>
+              <option value="UNDER_MAINTENANCE">Under maintenance</option>
+              <option value="CLOSED">Closed</option>
             </select>
           </div>
         </div>
@@ -197,14 +189,14 @@ export function SegmentForm({ initialData, onSuccess, onCancel }: SegmentFormPro
             type="button"
             onClick={onCancel}
             disabled={isPending}
-            className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white transition-colors disabled:opacity-50"
+            className="btn btn-ghost"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={isPending}
-            className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors disabled:opacity-50 flex items-center justify-center min-w-[120px]"
+            className="btn btn-primary min-w-[120px]"
           >
             {isPending ? (
               <div className="w-5 h-5 border-2 border-white/20 border-t-white rounded-full animate-spin" />

@@ -2,6 +2,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { useForecastMutation } from '../../api/queries';
 import type { PredictionRead } from '../../api/models';
 import { Zap, Loader2 } from 'lucide-react';
+import { errorMessage } from '../../api/errors';
 
 interface Props {
   segmentId: string;
@@ -26,33 +27,37 @@ export function ForecastAction({ segmentId, horizon, existingPrediction }: Props
   const isGenerating = mutation.isPending;
 
   return (
-    <div className="flex items-center justify-between border border-blue-900/30 bg-blue-950/10 rounded-lg p-4">
+    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-md border border-slate-800 bg-slate-900 px-5 py-4">
       <div>
-        <h4 className="text-sm font-semibold text-slate-200">Generate New Forecast</h4>
-        <p className="text-xs text-slate-400 mt-1">Run an ML forecast for the next {horizon} minutes.</p>
+        <p className="text-[15px] font-semibold text-slate-100">Forecast the next {horizon} minutes</p>
+        <p className="text-sm text-slate-400 mt-0.5">Uses the last hour of readings on this segment.</p>
       </div>
 
-      <div className="flex items-center gap-4">
-        {mutation.isError && (
-          <span className="text-xs text-red-400">Request failed. Try again.</span>
-        )}
+      <div className="flex flex-col sm:items-end gap-2">
         <button
+          type="button"
           onClick={handleGenerate}
           disabled={isGenerating || isPending}
-          className="flex items-center gap-2 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-700 disabled:text-slate-400 text-white px-4 py-2 rounded-md text-sm font-medium transition-colors"
+          className="btn btn-primary"
         >
           {isGenerating ? (
             <>
-              <Loader2 className="w-4 h-4 animate-spin" />
+              <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />
               Requesting...
             </>
           ) : (
             <>
-              <Zap className="w-4 h-4" />
-              Generate Forecast
+              <Zap className="w-4 h-4" aria-hidden="true" />
+              Generate forecast
             </>
           )}
         </button>
+        {mutation.isError && (
+          // 422 explains what is missing (e.g. no readings in the last 15 minutes); retrying won't help.
+          <span className="text-sm text-red-300 max-w-sm sm:text-right" role="alert">
+            {errorMessage(mutation.error, 'Request failed. Try again.')}
+          </span>
+        )}
       </div>
     </div>
   );

@@ -120,15 +120,15 @@ describe('PredictionCenter', () => {
     renderComponent(['/predictions?segment=seg-1']);
     
     // Default horizon is 30m
-    expect(screen.getByText('HEAVY')).toBeInTheDocument();
+    expect(screen.getByText('Heavy')).toBeInTheDocument();
     expect(screen.getByText('20.0 km/h')).toBeInTheDocument();
-    expect(screen.getByText('Prediction confidence: 85.0%')).toBeInTheDocument();
+    expect(screen.getByText('Model agreement: 85.0%')).toBeInTheDocument();
 
     // Switch to 15m
     fireEvent.click(screen.getByText('15 min'));
     
     // 15m prediction has missing congestion (null)
-    expect(screen.getByText('N/A')).toBeInTheDocument();
+    expect(screen.getAllByText('Not available').length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('25.0 km/h')).toBeInTheDocument();
   });
 
@@ -158,26 +158,26 @@ describe('PredictionCenter', () => {
     it('shows Generate Forecast for ADMIN', () => {
       (useAuth as any).mockReturnValue({ role: 'ADMIN' });
       renderComponent(['/predictions?segment=seg-1']);
-      expect(screen.getByText('Generate Forecast')).toBeInTheDocument();
+      expect(screen.getByText('Generate forecast')).toBeInTheDocument();
     });
 
     it('shows Generate Forecast for TRAFFIC_CONTROLLER', () => {
       (useAuth as any).mockReturnValue({ role: 'TRAFFIC_CONTROLLER' });
       renderComponent(['/predictions?segment=seg-1']);
-      expect(screen.getByText('Generate Forecast')).toBeInTheDocument();
+      expect(screen.getByText('Generate forecast')).toBeInTheDocument();
     });
 
     it('hides Generate Forecast for PUBLIC_USER', () => {
       (useAuth as any).mockReturnValue({ role: 'PUBLIC_USER' });
       renderComponent(['/predictions?segment=seg-1']);
-      expect(screen.queryByText('Generate Forecast')).not.toBeInTheDocument();
+      expect(screen.queryByText('Generate forecast')).not.toBeInTheDocument();
     });
   });
 
   it('triggers forecast mutation synchronously', () => {
     renderComponent(['/predictions?segment=seg-1']);
     
-    const generateBtn = screen.getByText('Generate Forecast');
+    const generateBtn = screen.getByText('Generate forecast');
     fireEvent.click(generateBtn);
     
     // Mutation is called with horizon 30

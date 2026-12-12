@@ -58,19 +58,19 @@ export function ForecastChart({ segmentId, prediction }: Props) {
       <div className="h-64 w-full text-xs">
         <ResponsiveContainer width="100%" height="100%">
           <LineChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke="#334155" vertical={false} />
+            <CartesianGrid strokeDasharray="3 3" stroke="#2a2f35" vertical={false} />
             <XAxis 
               dataKey="displayTime" 
-              stroke="#64748b" 
+              stroke="#80888f" 
               tickMargin={8}
               minTickGap={30}
             />
             <YAxis 
-              stroke="#3b82f6" 
+              stroke="#4a7fea" 
               tickFormatter={(val) => `${val}`}
             />
             <Tooltip 
-              contentStyle={{ backgroundColor: '#0f172a', borderColor: '#1e293b', color: '#f8fafc' }}
+              contentStyle={{ backgroundColor: '#1a1d21', borderColor: '#3d434a', color: '#f8fafc' }}
               itemStyle={{ color: '#e2e8f0' }}
             />
             
@@ -82,7 +82,7 @@ export function ForecastChart({ segmentId, prediction }: Props) {
               type="monotone" 
               dataKey="observedSpeed" 
               name="Observed (km/h)" 
-              stroke="#3b82f6" 
+              stroke="#4a7fea" 
               strokeWidth={2}
               dot={false}
               activeDot={{ r: 4 }}
@@ -97,7 +97,7 @@ export function ForecastChart({ segmentId, prediction }: Props) {
               stroke="#a855f7" 
               strokeWidth={2}
               strokeDasharray="5 5"
-              dot={{ r: 5, fill: '#a855f7', stroke: '#0f172a', strokeWidth: 2 }}
+              dot={{ r: 5, fill: '#a855f7', stroke: '#1a1d21', strokeWidth: 2 }}
               activeDot={{ r: 6 }}
               connectNulls={false}
             />

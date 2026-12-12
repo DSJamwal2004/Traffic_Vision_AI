@@ -5,6 +5,7 @@ from typing import Dict, List, Optional
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
 
+from app.ml.feature_engineering import classify_congestion
 from app.schemas.traffic_ingestion import TrafficReadingInput
 from app.models.segment import TrafficSegment, CongestionLevel
 from app.models.reading import TrafficReading
@@ -24,7 +25,7 @@ class TrafficProvider(ABC):
 
 class SimulatedTrafficProvider(TrafficProvider):
     """
-    A deterministic simulated traffic provider.
+    A simulated traffic provider (random walk; not deterministic).
     It seeds its initial state from the latest database readings, then gradually evolves.
     """
     def __init__(self, session: AsyncSession) -> None:
@@ -32,12 +33,14 @@ class SimulatedTrafficProvider(TrafficProvider):
         self._state: Dict[uuid.UUID, dict] = {}
         self._initialized = False
 
-    def _determine_congestion(self, density: float) -> CongestionLevel:
-        if density < 0.3: return CongestionLevel.FREE_FLOW
-        if density < 0.6: return CongestionLevel.LIGHT
-        if density < 0.85: return CongestionLevel.MODERATE
-        if density < 1.1: return CongestionLevel.HEAVY
-        return CongestionLevel.STANDSTILL
+    def use_session(self, session: AsyncSession) -> None:
+        """Rebind to a fresh per-tick session (the simulation state is kept in memory)."""
+        self.session = session
+
+    @staticmethod
+    def _determine_congestion(speed_kmh: float, speed_limit_kmh: int) -> CongestionLevel:
+        """Same taxonomy as forecasts: speed as a share of the posted limit (AUDIT-007)."""
+        return CongestionLevel(classify_congestion(speed_kmh, speed_limit_kmh))
 
     async def _initialize_state(self) -> None:
         # Load segments and their latest reading
@@ -96,7 +99,8 @@ class SimulatedTrafficProvider(TrafficProvider):
             # Gradual speed change
             new_s = curr_s + (target_speed - curr_s) * 0.2
             
-            c_level = self._determine_congestion(density)
+            # Classify the reported (rounded) speed so the label always matches it.
+            c_level = self._determine_congestion(round(new_s, 2), limit)
 
             # Update state
             state["current_volume"] = new_v

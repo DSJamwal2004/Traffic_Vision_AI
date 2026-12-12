@@ -6,7 +6,7 @@ FastAPI router for Notification endpoints.
 import uuid
 from datetime import UTC, datetime
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status, Query
 
 from app.dependencies.auth import get_current_user
 from app.dependencies.notifications import get_notification_repo
@@ -27,8 +27,8 @@ router = APIRouter(
     summary="Get my notifications",
 )
 async def get_my_notifications(
-    skip: int = 0,
-    limit: int = 100,
+    skip: int = Query(default=0, ge=0),
+    limit: int = Query(default=100, ge=1, le=200),  # bounded (AUDIT-022)
     current_user: User = Depends(get_current_user),
     notification_repo: NotificationRepository = Depends(get_notification_repo),
 ) -> list[NotificationRead]:

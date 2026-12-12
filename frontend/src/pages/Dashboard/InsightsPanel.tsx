@@ -2,6 +2,8 @@ import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/Ca
 import { Badge } from '../../components/ui/Badge';
 import { Skeleton } from '../../components/ui/Skeleton';
 import { useInsights } from '../../api/queries';
+import { isOperatorRole } from '../../api/roles';
+import { useAuth } from '../../contexts/AuthContext';
 import { Lightbulb, AlertCircle, ShieldAlert, Zap, SearchX } from 'lucide-react';
 
 interface InsightsPanelProps {
@@ -9,7 +11,17 @@ interface InsightsPanelProps {
 }
 
 export function InsightsPanel({ segmentId }: InsightsPanelProps) {
-  const { data: insight, isLoading, isError, refetch } = useInsights(segmentId);
+  const { role } = useAuth();
+  const canViewInsights = isOperatorRole(role);
+  const { data: insight, isLoading, isError, refetch } = useInsights(segmentId, canViewInsights);
+
+  if (!canViewInsights) {
+    return (
+      <Card className="h-full flex items-center justify-center text-slate-500 p-6 text-center">
+        Operational insights are available to traffic controllers and administrators.
+      </Card>
+    );
+  }
 
   if (!segmentId) {
     return (
@@ -101,7 +113,7 @@ export function InsightsPanel({ segmentId }: InsightsPanelProps) {
 
         {insight.evidence && insight.evidence.length > 0 && (
           <div className="mt-4 bg-slate-900/50 rounded p-3 border border-slate-800">
-            <h5 className="text-xs font-medium text-slate-400 uppercase tracking-wider mb-2">Evidence</h5>
+            <h5 className="text-xs font-medium text-slate-400 mb-2">Evidence</h5>
             <ul className="space-y-1.5">
               {insight.evidence.map((item, idx) => (
                 <li key={idx} className="text-xs text-slate-300 flex items-start gap-2">
@@ -113,7 +125,7 @@ export function InsightsPanel({ segmentId }: InsightsPanelProps) {
           </div>
         )}
         
-        <div className="mt-4 text-[10px] text-slate-500 text-right">
+        <div className="mt-4 text-xs text-slate-500 text-right">
           Generated: {new Date(insight.generated_at).toLocaleString()}
         </div>
       </CardContent>

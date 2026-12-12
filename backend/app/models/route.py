@@ -99,6 +99,8 @@ class RouteSegment(Base):
     __tablename__ = "route_segments"
     __table_args__ = (
         UniqueConstraint("route_id", "sequence_order", name="uq_route_segment_order"),
+        # A segment appears at most once per route (AUDIT-024; migration 0015).
+        UniqueConstraint("route_id", "segment_id", name="uq_route_segment_member"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(

@@ -6,31 +6,24 @@
 |-------------|---------|-------|
 | Python | 3.12+ | Python 3.12.13 verified |
 | PostgreSQL | 14+ | PostgreSQL 16 recommended (or Docker) |
-| Docker & Compose | 20.10+ / v2+ | Optional (for containerized deployment) |
+| Docker | 20.10+ | Optional (for the container image) |
 | Git | any | For version control |
 
 ---
 
-## 1. Quickstart with Docker Compose (Recommended)
-
-The fastest and most isolated way to run the entire backend with PostgreSQL:
+## 1. Quickstart with Docker
 
 ```bash
-# 1. Clone the repository
-git clone https://github.com/springboardmentor01092s-tech/Team_4_Smart_Traffic_AI.git
-cd Team_4_Smart_Traffic_AI
-
-# 2. Build and start services in detached mode
-docker compose up --build -d
-
-# 3. View live application logs
-docker compose logs -f backend
-
-# 4. Check container health status
-docker compose ps
+# From the repository root (the image bakes in ml/artifacts and runs `alembic upgrade head` on start)
+docker build -f backend/Dockerfile -t trafficvision-backend .
+docker run --rm -p 8000:8000 \
+  -e APP_ENV=development \
+  -e DATABASE_URL="postgresql+asyncpg://postgres:postgres@host.docker.internal:5432/trafficvision" \
+  -e JWT_SECRET_KEY="dev-only-secret-change-me-0f3a9c7e1b5d4f2a8c6e0b9d7f1a3c5e" \
+  trafficvision-backend
+curl http://localhost:8000/api/v1/health/ready
 ```
-
-The Docker container automatically executes `alembic upgrade head` before starting the Uvicorn server, ensuring deterministic schema synchronization.
+The repository has no Docker Compose file; start PostgreSQL separately (locally or `docker run -d -p 5432:5432 -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=trafficvision postgres:16`).
 
 ---
 
@@ -52,7 +45,7 @@ source .venv/bin/activate
 
 ```bash
 pip install --upgrade pip
-pip install -r requirements.txt
+pip install -r requirements-dev.txt   # runtime + test tooling
 ```
 
 ### C. Configure Environment Variables
@@ -100,7 +93,7 @@ TREND_DECREASING_THRESHOLD_PERCENT=-5.0
 
 ### Apply Migrations
 
-Run all database migrations up to current head (`0009`):
+Run all database migrations up to the current head (`0016`):
 
 ```bash
 alembic upgrade head
@@ -109,8 +102,8 @@ alembic upgrade head
 ### Verify Migration History
 
 ```bash
-alembic current    # Shows: 0009 (head)
-alembic history    # Shows full chain: 0001 -> 0008 -> 3b8c7d3f099c -> 0009
+alembic current    # Shows: 0016 (head)
+alembic history    # Shows full chain: 0001 -> 0008 -> 3b8c7d3f099c -> 0009 -> ... -> 0016
 ```
 
 ---
@@ -151,8 +144,8 @@ curl http://localhost:8000/api/v1/health/live
 ```
 ```json
 {
-  "status": "live",
-  "service": "TrafficVision AI"
+  "status": "alive",
+  "timestamp": "2026-11-30T10:00:00+00:00"
 }
 ```
 
@@ -160,7 +153,7 @@ curl http://localhost:8000/api/v1/health/live
 ```bash
 curl http://localhost:8000/api/v1/health/ready
 ```
-- Returns `200 OK` when the database connection is healthy:
+- Returns `200 OK` when the database is reachable and (if required) the ML models are loaded; `503` otherwise. The body also reports model status (`models`), see `docs/API_REFERENCE.md`:
   ```json
   {
     "status": "ready",
@@ -189,10 +182,8 @@ pytest tests/test_optimizations/ -v
 ```
 
 ### Test Suite Verification Summary
-- **Total Tests Collected**: 372
-- **Passed**: 367
-- **Skipped**: 5 (SQLite `date_trunc` compatibility skips)
-- **PostgreSQL Direct Validation**: 100% Passed (All 5 `date_trunc` operations fully verified against live PostgreSQL)
+- About 660 backend tests. With the default SQLite database the PostgreSQL-only `date_trunc` tests are skipped.
+- CI (`.github/workflows/backend-ci.yml`) runs migrations up/down/up and the full suite on PostgreSQL 16 via `TEST_DATABASE_URL`.
 
 ---
 
@@ -200,7 +191,7 @@ pytest tests/test_optimizations/ -v
 
 - [x] **Non-root container user**: `Dockerfile` runs as `appuser` (uid 1001).
 - [x] **Defensive container startup**: `entrypoint.sh` halts if migration fails.
-- [x] **Idempotent notification delivery**: Database unique constraint `uq_notifications_recipient_alert`.
+- [x] **Idempotent notification delivery**: Database unique constraint `uq_notifications_recipient_event` (one notification per recipient per alert event).
 - [x] **Batch route querying**: N+1 queries eliminated (81.8% query reduction).
 - [x] **Production Health Probes**: `/health/live` and `/health/ready` implemented.
 - [x] **Zero-secret repository**: `.env` ignored, `.env.example` provides documentation templates.

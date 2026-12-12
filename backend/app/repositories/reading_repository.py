@@ -1,8 +1,8 @@
 import uuid
 from collections.abc import Sequence
-from datetime import datetime
+from datetime import UTC, datetime
 
-from sqlalchemy import desc, func, select
+from sqlalchemy import desc, func, literal_column, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -21,6 +21,15 @@ class ReadingRepository:
 
     async def get_by_id(self, reading_id: int) -> TrafficReading | None:
         return await self.session.get(TrafficReading, reading_id)
+
+    async def exists_at(self, segment_id: uuid.UUID, recorded_at: datetime) -> bool:
+        """True if the segment already has a reading with exactly this timestamp."""
+        result = await self.session.execute(
+            select(TrafficReading.id)
+            .where(TrafficReading.segment_id == segment_id, TrafficReading.recorded_at == recorded_at)
+            .limit(1)
+        )
+        return result.first() is not None
 
     async def get_latest_for_segment(self, segment_id: uuid.UUID) -> TrafficReading | None:
         stmt = (
@@ -144,31 +153,36 @@ class ReadingRepository:
             for row in result.all()
         ]
 
+    @staticmethod
+    def _latest_reading_id_for_segment():
+        """
+        Correlated scalar subquery: id of the newest reading of the enclosing
+        TrafficSegment row (ties on recorded_at broken by id).
+
+        Evaluated once per segment and served by the
+        (segment_id, recorded_at DESC) index, so cost scales with the number of
+        segments rather than with the size of traffic_readings (AUDIT-004).
+        """
+        newest = aliased(TrafficReading)
+        return (
+            select(newest.id)
+            .where(newest.segment_id == TrafficSegment.id)
+            .order_by(desc(newest.recorded_at), desc(newest.id))
+            .limit(1)
+            .correlate(TrafficSegment)
+            .scalar_subquery()
+        )
+
     async def get_latest_per_segment(self) -> Sequence[dict]:
         """
         Returns the latest reading for each active (non-deleted) segment.
+        Segments without any reading are omitted.
         """
-        # We need a subquery to find the latest reading per segment
-        # Using ROW_NUMBER() is standard SQL and works in both PostgreSQL and SQLite
-        subq = (
-            select(
-                TrafficReading,
-                func.row_number().over(
-                    partition_by=TrafficReading.segment_id,
-                    order_by=desc(TrafficReading.recorded_at)
-                ).label('rn')
-            )
-            .subquery()
-        )
-        
-        # We need to map the subquery back to the TrafficReading entity
-        reading_alias = aliased(TrafficReading, subq)
-        
         stmt = (
-            select(reading_alias, TrafficSegment)
-            .join(TrafficSegment, TrafficSegment.id == reading_alias.segment_id)
+            select(TrafficReading, TrafficSegment)
+            .select_from(TrafficSegment)
+            .join(TrafficReading, TrafficReading.id == self._latest_reading_id_for_segment())
             .where(TrafficSegment.deleted_at.is_(None))
-            .where(subq.c.rn == 1)
         )
         result = await self.session.execute(stmt)
         return [
@@ -184,32 +198,78 @@ class ReadingRepository:
         """
         Counts the number of latest readings per congestion level across all active segments.
         """
-        subq = (
-            select(
-                TrafficReading.segment_id,
-                TrafficReading.congestion_level,
-                func.row_number().over(
-                    partition_by=TrafficReading.segment_id,
-                    order_by=desc(TrafficReading.recorded_at)
-                ).label('rn')
-            )
-            .subquery()
-        )
-        
         stmt = (
-            select(subq.c.congestion_level, func.count().label('count'))
-            .join(TrafficSegment, TrafficSegment.id == subq.c.segment_id)
+            select(TrafficReading.congestion_level, func.count().label("count"))
+            .select_from(TrafficSegment)
+            .join(TrafficReading, TrafficReading.id == self._latest_reading_id_for_segment())
             .where(TrafficSegment.deleted_at.is_(None))
-            .where(subq.c.rn == 1)
-            .group_by(subq.c.congestion_level)
+            .group_by(TrafficReading.congestion_level)
         )
-        
+
         result = await self.session.execute(stmt)
         counts = {level.value: 0 for level in CongestionLevel}
         for row in result.all():
             counts[row.congestion_level.value] = row.count
-            
+
         return counts
+
+    def _epoch_bucket_expression(self, bucket_seconds: int):
+        """
+        SQL expression for floor(epoch(recorded_at) / bucket_seconds) * bucket_seconds.
+
+        Buckets are aligned to the Unix epoch, which for 5/15/30/60-minute
+        buckets equals truncating the UTC minute (the previous Python behaviour).
+        """
+        bucket_seconds = int(bucket_seconds)  # validated upstream; int() guards formatting
+        column = f"{TrafficReading.__tablename__}.recorded_at"
+        dialect = self.session.bind.dialect.name if self.session.bind is not None else "postgresql"
+        if dialect == "sqlite":
+            # SQLite stores DateTime as text; integer / integer is integer division.
+            expr = f"(CAST(strftime('%s', {column}) AS INTEGER) / {bucket_seconds}) * {bucket_seconds}"
+        else:
+            expr = f"floor(extract(epoch from {column}) / {bucket_seconds}) * {bucket_seconds}"
+        return literal_column(expr)
+
+    async def get_bucketed_history(
+        self,
+        *,
+        segment_id: uuid.UUID,
+        from_dt: datetime,
+        to_dt: datetime,
+        bucket_minutes: int,
+    ) -> list[dict]:
+        """
+        Aggregate one segment's readings into fixed time buckets inside the database.
+
+        Returns one dict per non-empty bucket, ordered by bucket start:
+        {bucket_start, avg_vehicle_count, avg_speed_kmh, reading_count}.
+        """
+        bucket = self._epoch_bucket_expression(bucket_minutes * 60).label("bucket_epoch")
+        stmt = (
+            select(
+                bucket,
+                func.avg(TrafficReading.vehicle_count).label("avg_vehicle_count"),
+                func.avg(TrafficReading.average_speed_kmh).label("avg_speed_kmh"),
+                func.count().label("reading_count"),
+            )
+            .where(
+                TrafficReading.segment_id == segment_id,
+                TrafficReading.recorded_at >= from_dt,
+                TrafficReading.recorded_at <= to_dt,
+            )
+            .group_by(literal_column("bucket_epoch"))
+            .order_by(literal_column("bucket_epoch"))
+        )
+        result = await self.session.execute(stmt)
+        return [
+            {
+                "bucket_start": datetime.fromtimestamp(float(row.bucket_epoch), UTC),
+                "avg_vehicle_count": float(row.avg_vehicle_count),
+                "avg_speed_kmh": float(row.avg_speed_kmh),
+                "reading_count": int(row.reading_count),
+            }
+            for row in result.all()
+        ]
 
     async def count_congestion_in_range(
         self, from_dt: datetime, to_dt: datetime

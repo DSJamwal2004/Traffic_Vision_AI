@@ -36,12 +36,14 @@ All 7 production model artifacts are packaged with companion JSON metadata cards
 | Artifact File | Companion Model Card | Target Variable | Horizon | Algorithm | Features | Test Metric |
 | :--- | :--- | :--- | :---: | :--- | :---: | :---: |
 | `speed_model_h15_v1.joblib` | `model_card_speed_model_h15_v1.json` | `speed_kmh` | 15m | `RandomForestRegressor` | 44 | MAE: 1.92 km/h ($R^2$: 0.8663) |
-| `speed_model_h30_v1.joblib` | `model_card_speed_model_h30_v1.json` | `speed_kmh` | 30m | `RandomForestRegressor` | 44 | MAE: 2.76 km/h ($R^2$: 0.7648) |
-| `speed_model_h60_v1.joblib` | `model_card_speed_model_h60_v1.json` | `speed_kmh` | 60m | `RandomForestRegressor` | 44 | MAE: 3.65 km/h ($R^2$: 0.6497) |
-| `volume_model_h15_v1.joblib` | `model_card_volume_model_h15_v1.json` | `vehicle_count` | 15m | `RandomForestRegressor` | 44 | MAE: 16.59 veh ($R^2$: 0.8872) |
-| `volume_model_h30_v1.joblib` | `model_card_volume_model_h30_v1.json` | `vehicle_count` | 30m | `RandomForestRegressor` | 44 | MAE: 19.46 veh ($R^2$: 0.8465) |
-| `volume_model_h60_v1.joblib` | `model_card_volume_model_h60_v1.json` | `vehicle_count` | 60m | `RandomForestRegressor` | 44 | MAE: 23.94 veh ($R^2$: 0.7712) |
-| `congestion_model_h15_v1.joblib` | `model_card_congestion_model_h15_v1.json` | `congestion_level` | 15m | `HistGradientBoostingClassifier` | 44 | Macro F1: 66.05%, Detection Rate: 85.11% |
+| `speed_model_h30_v1.joblib` | `model_card_speed_model_h30_v1.json` | `speed_kmh` | 30m | `RandomForestRegressor` | 44 | MAE: 2.425 km/h ($R^2$: 0.7648) |
+| `speed_model_h60_v1.joblib` | `model_card_speed_model_h60_v1.json` | `speed_kmh` | 60m | `RandomForestRegressor` | 44 | MAE: 2.911 km/h ($R^2$: 0.6497) |
+| `volume_model_h15_v1.joblib` | `model_card_volume_model_h15_v1.json` | `vehicle_count` | 15m | `RandomForestRegressor` | 44 | MAE: 14.989 veh ($R^2$: 0.9729) |
+| `volume_model_h30_v1.joblib` | `model_card_volume_model_h30_v1.json` | `vehicle_count` | 30m | `RandomForestRegressor` | 44 | MAE: 16.551 veh ($R^2$: 0.9662) |
+| `volume_model_h60_v1.joblib` | `model_card_volume_model_h60_v1.json` | `vehicle_count` | 60m | `RandomForestRegressor` | 44 | MAE: 19.073 veh ($R^2$: 0.9555) |
+| `congestion_model_h15_v1.joblib` | `model_card_congestion_model_h15_v1.json` | `congestion_level` | 15m | `HistGradientBoostingClassifier` | 44 | Macro F1: 67.05%, Detection Rate: 79.88% (card's validation and test metrics are identical — suspected copy; re-evaluate). **Optional; not used at runtime since AUDIT-007** |
+
+> Test metrics above are copied from `ml/artifacts/model_card_*.json` (the source of truth; PeMS08 freeway test split, `train_samples: 300000` per card). The served corridor is urban Pune, so these metrics do not describe live accuracy. At runtime the congestion level is derived from the predicted speed / speed limit for every horizon, and `confidence_score` is tree agreement (see `docs/deployment.md` §20).
 
 ---
 

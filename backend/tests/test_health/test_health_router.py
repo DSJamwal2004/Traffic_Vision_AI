@@ -23,6 +23,10 @@ async def test_health_check(client: AsyncClient) -> None:
     assert "version" in data
     assert "environment" in data
     assert "timestamp" in data
+    feed = data["traffic_feed"]
+    assert feed["source"] in ("simulation", "tomtom")
+    assert feed["interval_seconds"] > 0
+    assert set(feed) == {"enabled", "source", "interval_seconds"}  # nothing secret
 
 
 @pytest.mark.asyncio

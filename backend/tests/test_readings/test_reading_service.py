@@ -12,7 +12,9 @@ from app.services.reading_service import ReadingService
 
 @pytest.fixture
 def mock_reading_repo():
-    return AsyncMock()
+    repo = AsyncMock()
+    repo.exists_at.return_value = False  # no duplicate unless a test says so
+    return repo
 
 
 @pytest.fixture

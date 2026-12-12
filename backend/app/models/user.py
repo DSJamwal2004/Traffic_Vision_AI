@@ -22,7 +22,7 @@ import uuid
 from datetime import UTC, datetime
 from enum import Enum
 
-from sqlalchemy import Boolean, DateTime, String
+from sqlalchemy import Boolean, DateTime, Integer, String
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -98,6 +98,16 @@ class User(Base):
         nullable=False,
         default=False,
         doc="True once email has been verified. Hook for future email flow.",
+    )
+    token_version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default="0",
+        doc=(
+            "Incremented to revoke every previously issued access token (password "
+            "change, deactivation). Tokens carry it as the `tv` claim (AUDIT-016)."
+        ),
     )
 
     # ─── Timestamps ──────────────────────────────────────────────────────────

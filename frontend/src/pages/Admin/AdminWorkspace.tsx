@@ -3,10 +3,11 @@ import { Camera, MapPin, Route as RouteIcon } from 'lucide-react';
 
 export function AdminWorkspace() {
   return (
-    <div className="flex flex-col h-full bg-slate-950">
-      <div className="px-6 py-4 border-b border-slate-800 bg-slate-900/50">
-        <h1 className="text-2xl font-bold text-white mb-4">Administration</h1>
-        <div className="flex items-center gap-4 border-b border-slate-800">
+    <div className="flex flex-col h-full">
+      <h1 className="sr-only">Administration</h1>
+      {/* The sidebar already lists these on large screens; tabs are for phones and tablets. */}
+      <nav aria-label="Administration" className="lg:hidden px-4 pt-2 border-b border-slate-800">
+        <div className="flex items-center gap-2 overflow-x-auto">
           <NavLink
             to="/admin/cameras"
             className={({ isActive }) =>
@@ -49,8 +50,8 @@ export function AdminWorkspace() {
             Routes
           </NavLink>
         </div>
-      </div>
-      
+      </nav>
+
       <div className="flex-1 overflow-hidden relative">
         <Outlet />
       </div>

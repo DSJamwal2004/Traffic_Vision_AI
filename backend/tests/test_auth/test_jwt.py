@@ -8,7 +8,7 @@ import time
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from jose import JWTError
+from app.core.security import JWTError  # PyJWT's InvalidTokenError (was python-jose)
 
 from app.core.security import (
     create_access_token,

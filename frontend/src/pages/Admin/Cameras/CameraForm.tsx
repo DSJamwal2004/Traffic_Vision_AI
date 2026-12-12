@@ -2,6 +2,7 @@ import { useForm } from 'react-hook-form';
 import { Camera, MapPin, AlertCircle } from 'lucide-react';
 import type { CameraStatus, CameraRead } from '../../../api/models';
 import { useCreateCamera, useUpdateCamera } from '../../../api/queries';
+import { fieldErrorsFrom } from '../../../api/errors';
 
 interface CameraFormProps {
   initialData?: CameraRead;
@@ -43,18 +44,9 @@ export function CameraForm({ initialData, onSuccess, onCancel }: CameraFormProps
       }
       reset();
       onSuccess();
-    } catch (err: any) {
-      if (err.response?.status === 422 && err.response.data?.detail) {
-        const details = err.response.data.detail;
-        if (Array.isArray(details)) {
-          details.forEach(detail => {
-            const field = detail.loc?.[detail.loc.length - 1];
-            if (field) {
-              setError(field as any, { message: detail.msg });
-            }
-          });
-        }
-      }
+    } catch (err: unknown) {
+      // Show backend field errors next to their inputs (422 { errors: [{ field, message }] }).
+      fieldErrorsFrom(err).forEach(({ field, message }) => setError(field as any, { message }));
     }
   };
 
@@ -81,30 +73,30 @@ export function CameraForm({ initialData, onSuccess, onCancel }: CameraFormProps
       <form onSubmit={handleSubmit(onSubmit)} className="space-y-6">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-300">Camera Name *</label>
-            <input
+            <label htmlFor="cameraform-camera-name" className="field-label">Camera Name *</label>
+            <input id="cameraform-camera-name"
               {...register('name', { required: 'Name is required', minLength: { value: 2, message: 'Minimum 2 characters' } })}
-              className={`w-full bg-slate-950 border ${errors.name ? 'border-red-500' : 'border-slate-800'} rounded-md px-3 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50`}
+              className={`field ${errors.name ? "field-error" : ""}`}
               placeholder="e.g. Highway 1 North Camera"
             />
             {errors.name && <p className="text-red-500 text-xs mt-1">{errors.name.message}</p>}
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-300">Location Name *</label>
-            <input
+            <label htmlFor="cameraform-location-name" className="field-label">Location Name *</label>
+            <input id="cameraform-location-name"
               {...register('location_name', { required: 'Location is required', minLength: { value: 2, message: 'Minimum 2 characters' } })}
-              className={`w-full bg-slate-950 border ${errors.location_name ? 'border-red-500' : 'border-slate-800'} rounded-md px-3 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50`}
+              className={`field ${errors.location_name ? "field-error" : ""}`}
               placeholder="e.g. NH-1 near Toll Plaza 3"
             />
             {errors.location_name && <p className="text-red-500 text-xs mt-1">{errors.location_name.message}</p>}
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-300">Latitude *</label>
+            <label htmlFor="cameraform-latitude" className="field-label">Latitude *</label>
             <div className="relative">
               <MapPin className="absolute left-3 top-2.5 w-4 h-4 text-slate-500" />
-              <input
+              <input id="cameraform-latitude"
                 type="number"
                 step="any"
                 {...register('latitude', { 
@@ -113,17 +105,17 @@ export function CameraForm({ initialData, onSuccess, onCancel }: CameraFormProps
                   max: { value: 90, message: 'Must be <= 90' },
                   valueAsNumber: true
                 })}
-                className={`w-full bg-slate-950 border ${errors.latitude ? 'border-red-500' : 'border-slate-800'} rounded-md pl-9 pr-3 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50`}
+                className={`field pl-9 ${errors.latitude ? "field-error" : ""}`}
               />
             </div>
             {errors.latitude && <p className="text-red-500 text-xs mt-1">{errors.latitude.message}</p>}
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-300">Longitude *</label>
+            <label htmlFor="cameraform-longitude" className="field-label">Longitude *</label>
             <div className="relative">
               <MapPin className="absolute left-3 top-2.5 w-4 h-4 text-slate-500" />
-              <input
+              <input id="cameraform-longitude"
                 type="number"
                 step="any"
                 {...register('longitude', { 
@@ -132,31 +124,31 @@ export function CameraForm({ initialData, onSuccess, onCancel }: CameraFormProps
                   max: { value: 180, message: 'Must be <= 180' },
                   valueAsNumber: true
                 })}
-                className={`w-full bg-slate-950 border ${errors.longitude ? 'border-red-500' : 'border-slate-800'} rounded-md pl-9 pr-3 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50`}
+                className={`field pl-9 ${errors.longitude ? "field-error" : ""}`}
               />
             </div>
             {errors.longitude && <p className="text-red-500 text-xs mt-1">{errors.longitude.message}</p>}
           </div>
 
           <div className="space-y-2">
-            <label className="text-sm font-medium text-slate-300">Status</label>
-            <select
+            <label htmlFor="cameraform-status" className="field-label">Status</label>
+            <select id="cameraform-status"
               {...register('status')}
-              className="w-full bg-slate-950 border border-slate-800 rounded-md px-3 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 appearance-none"
+              className="field"
             >
-              <option value="ACTIVE">ACTIVE</option>
-              <option value="INACTIVE">INACTIVE</option>
-              <option value="MAINTENANCE">MAINTENANCE</option>
-              <option value="OFFLINE">OFFLINE</option>
+              <option value="ACTIVE">Active</option>
+              <option value="INACTIVE">Inactive</option>
+              <option value="MAINTENANCE">Maintenance</option>
+              <option value="OFFLINE">Offline</option>
             </select>
           </div>
         </div>
 
         <div className="space-y-2">
-          <label className="text-sm font-medium text-slate-300">Description</label>
-          <textarea
+          <label htmlFor="cameraform-description" className="field-label">Description</label>
+          <textarea id="cameraform-description"
             {...register('description', { maxLength: { value: 500, message: 'Max 500 characters' } })}
-            className={`w-full bg-slate-950 border ${errors.description ? 'border-red-500' : 'border-slate-800'} rounded-md px-3 py-2 text-white focus:outline-none focus:ring-2 focus:ring-blue-500/50 min-h-[100px]`}
+            className={`field ${errors.description ? "field-error" : ""}`}
             placeholder="Optional notes about the camera..."
           />
           {errors.description && <p className="text-red-500 text-xs mt-1">{errors.description.message}</p>}
@@ -167,14 +159,14 @@ export function CameraForm({ initialData, onSuccess, onCancel }: CameraFormProps
             type="button"
             onClick={onCancel}
             disabled={isPending}
-            className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-white transition-colors disabled:opacity-50"
+            className="btn btn-ghost"
           >
             Cancel
           </button>
           <button
             type="submit"
             disabled={isPending}
-            className="px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-md transition-colors disabled:opacity-50 flex items-center justify-center min-w-[120px]"
+            className="btn btn-primary min-w-[120px]"
           >
             {isPending ? (
               <div className="w-5 h-5 border-2 border-white/20 border-t-white rounded-full animate-spin" />

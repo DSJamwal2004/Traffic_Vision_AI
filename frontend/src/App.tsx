@@ -14,6 +14,7 @@ const ReportsWorkspace = lazy(() => import('./pages/Reports/ReportsWorkspace').t
 const AdminWorkspace = lazy(() => import('./pages/Admin/AdminWorkspace').then(m => ({ default: m.AdminWorkspace })));
 const CameraManager = lazy(() => import('./pages/Admin/Cameras/CameraManager').then(m => ({ default: m.CameraManager })));
 const SegmentManager = lazy(() => import('./pages/Admin/Segments/SegmentManager').then(m => ({ default: m.SegmentManager })));
+const Profile = lazy(() => import('./pages/Profile').then(m => ({ default: m.Profile })));
 const RouteManager = lazy(() => import('./pages/Admin/Routes/RouteManager').then(m => ({ default: m.RouteManager })));
 
 import { Login } from './pages/Login';
@@ -56,7 +57,7 @@ function App() {
               <Route path="/notifications" element={<Workspace><Notifications /></Workspace>} />
               <Route path="/analytics" element={<Workspace><AnalyticsWorkspace /></Workspace>} />
               <Route path="/reports" element={<Workspace><ReportsWorkspace /></Workspace>} />
-              <Route path="/profile" element={<div className="p-4">Profile View (Placeholder)</div>} />
+              <Route path="/profile" element={<Workspace><Profile /></Workspace>} />
               
               {/* Administration Routes (F9) */}
               <Route 

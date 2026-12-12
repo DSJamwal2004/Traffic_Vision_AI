@@ -88,6 +88,11 @@ async def test_get_by_id_soft_deleted(test_db: AsyncSession) -> None:
     assert fetched is None
 
 
+# Note (AUDIT-010): alerts.uq_alerts_active_system_congestion allows only one ACTIVE
+# system-generated CONGESTION alert per segment, so tests needing several active
+# alerts on one segment use other alert types for the extra ones.
+
+
 @pytest.mark.asyncio
 async def test_get_all(test_db: AsyncSession) -> None:
     seg_repo = SegmentRepository(test_db)
@@ -95,7 +100,7 @@ async def test_get_all(test_db: AsyncSession) -> None:
 
     repo = AlertRepository(test_db)
     alert1 = await make_alert(repo, segment_id=segment.id, title="Alert 1")
-    alert2 = await make_alert(repo, segment_id=segment.id, title="Alert 2")
+    alert2 = await make_alert(repo, segment_id=segment.id, title="Alert 2", alert_type=AlertType.ACCIDENT)
     
     alerts = await repo.get_all()
     ids = {a.id for a in alerts}
@@ -110,7 +115,7 @@ async def test_get_all_excludes_soft_deleted(test_db: AsyncSession) -> None:
 
     repo = AlertRepository(test_db)
     active_alert = await make_alert(repo, segment_id=segment.id, title="Active")
-    deleted_alert = await make_alert(repo, segment_id=segment.id, title="Deleted")
+    deleted_alert = await make_alert(repo, segment_id=segment.id, title="Deleted", alert_type=AlertType.ACCIDENT)
     await repo.soft_delete(deleted_alert)
     
     alerts = await repo.get_all()
@@ -182,7 +187,7 @@ async def test_get_all_filters_by_severity(test_db: AsyncSession) -> None:
 
     repo = AlertRepository(test_db)
     high_alert = await make_alert(repo, segment_id=segment.id, severity=AlertSeverity.HIGH)
-    critical_alert = await make_alert(repo, segment_id=segment.id, severity=AlertSeverity.CRITICAL)
+    critical_alert = await make_alert(repo, segment_id=segment.id, severity=AlertSeverity.CRITICAL, alert_type=AlertType.ACCIDENT)
     
     alerts = await repo.get_all(severity=AlertSeverity.CRITICAL)
     ids = {a.id for a in alerts}
@@ -214,9 +219,9 @@ async def test_get_active_count(test_db: AsyncSession) -> None:
     initial_count = await repo.get_active_count()
 
     active1 = await make_alert(repo, segment_id=segment.id, status=AlertStatus.ACTIVE)
-    active2 = await make_alert(repo, segment_id=segment.id, status=AlertStatus.ACTIVE)
+    active2 = await make_alert(repo, segment_id=segment.id, status=AlertStatus.ACTIVE, alert_type=AlertType.ACCIDENT)
     resolved = await make_alert(repo, segment_id=segment.id, status=AlertStatus.RESOLVED)
-    deleted = await make_alert(repo, segment_id=segment.id, status=AlertStatus.ACTIVE)
+    deleted = await make_alert(repo, segment_id=segment.id, status=AlertStatus.ACTIVE, alert_type=AlertType.WEATHER)
     await repo.soft_delete(deleted)
     
     count = await repo.get_active_count()
@@ -232,7 +237,7 @@ async def test_get_active_by_severity(test_db: AsyncSession) -> None:
     initial_count = await repo.get_active_by_severity(AlertSeverity.CRITICAL)
 
     active_crit = await make_alert(repo, segment_id=segment.id, status=AlertStatus.ACTIVE, severity=AlertSeverity.CRITICAL)
-    active_high = await make_alert(repo, segment_id=segment.id, status=AlertStatus.ACTIVE, severity=AlertSeverity.HIGH)
+    active_high = await make_alert(repo, segment_id=segment.id, status=AlertStatus.ACTIVE, severity=AlertSeverity.HIGH, alert_type=AlertType.ACCIDENT)
     resolved_crit = await make_alert(repo, segment_id=segment.id, status=AlertStatus.RESOLVED, severity=AlertSeverity.CRITICAL)
     
     count = await repo.get_active_by_severity(AlertSeverity.CRITICAL)

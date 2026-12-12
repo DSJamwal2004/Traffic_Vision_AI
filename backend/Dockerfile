@@ -26,6 +26,8 @@ COPY backend/alembic/ alembic/
 COPY backend/alembic.ini .
 COPY backend/pyproject.toml .
 COPY backend/entrypoint.sh .
+# Operational scripts (e.g. scripts/create_admin.py for the first-admin bootstrap)
+COPY backend/scripts/ scripts/
 
 # Copy production ML model artifacts and metadata cards
 COPY ml/artifacts/ /app/ml/artifacts/

@@ -83,13 +83,16 @@ async def run_forecast(
     service: PredictionService = Depends(get_forecast_service),
 ) -> PredictionRead:
     """
-    Run a RandomForest-based congestion forecast for the given segment.
-
-    Trains on the last 90 days of traffic readings for the segment, then
-    runs inference for the specified horizon.
+    Run a forecast for the segment with the pre-trained Random Forest models.
 
     - TRAFFIC_CONTROLLER and ADMIN only.
-    - Requires at least 5 historical readings for the segment.
+    - Horizon must be 15, 30 or 60 minutes (422 UNSUPPORTED_FORECAST_HORIZON otherwise).
+    - Readings are resampled to twelve 5-minute steps; the newest must be at most
+      FORECAST_MAX_READING_AGE_MINUTES old and at most two interior steps may be empty
+      (422 INSUFFICIENT_READINGS with the reason otherwise).
+    - Congestion level = predicted speed / speed limit; confidence_score = agreement
+      between the forest's trees (not a calibrated probability).
+    - 503 FORECAST_UNAVAILABLE if the models are not loaded.
     - Returns a COMPLETED prediction on success, FAILED on engine error.
     """
     return await service.run_forecast(

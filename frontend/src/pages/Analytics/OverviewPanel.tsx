@@ -1,8 +1,9 @@
 import { useAnalyticsSummary } from '../../api/queries';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/Card';
-import { Spinner } from '../../components/ui/Spinner';
+import { Skeleton } from '../../components/ui/Skeleton';
 import { ErrorState } from '../../components/ui/ErrorState';
-import { Network, AlertTriangle, AlertOctagon, Activity } from 'lucide-react';
+import { CONGESTION_COLOR, CONGESTION_LABEL, CONGESTION_LEVELS } from '../../components/ui/congestion';
+import { Stat } from '../../components/ui/primitives';
 import {
   BarChart,
   Bar,
@@ -14,13 +15,16 @@ import {
   Cell
 } from 'recharts';
 
+const CONGESTED = ['MODERATE', 'HEAVY', 'STANDSTILL'] as const;
+
 export function OverviewPanel() {
   const { data, isLoading, isError, refetch } = useAnalyticsSummary();
 
   if (isLoading) {
     return (
-      <div className="flex h-64 items-center justify-center">
-        <Spinner size={32} />
+      <div className="space-y-6" aria-busy="true">
+        <Skeleton className="h-28 w-full rounded-md" />
+        <Skeleton className="h-80 w-full rounded-md" />
       </div>
     );
   }
@@ -28,130 +32,74 @@ export function OverviewPanel() {
   if (isError || !data) {
     return (
       <div className="h-64">
-        <ErrorState message="Failed to load analytics summary" onRetry={refetch} />
+        <ErrorState message="The network summary could not be loaded." onRetry={refetch} />
       </div>
     );
   }
 
-  const congestionData = Object.entries(data.congestion_distribution).map(([level, count]) => ({
-    name: level.replace('_', ' '),
-    count,
-    level,
-  }));
-
-  const getColor = (level: string) => {
-    switch (level) {
-      case 'FREE_FLOW': return '#22c55e'; // green-500
-      case 'LIGHT': return '#3b82f6'; // blue-500
-      case 'MODERATE': return '#eab308'; // yellow-500
-      case 'HEAVY': return '#f97316'; // orange-500
-      case 'STANDSTILL': return '#ef4444'; // red-500
-      default: return '#64748b'; // slate-500
-    }
-  };
+  const dist = data.congestion_distribution;
+  const total = CONGESTION_LEVELS.reduce((sum, level) => sum + (dist[level] || 0), 0);
+  const congested = CONGESTED.reduce((sum, level) => sum + (dist[level] || 0), 0);
+  const share = (n: number) => (total ? Math.round((n / total) * 100) : 0);
+  const rows = CONGESTION_LEVELS.map((level) => ({ level, name: CONGESTION_LABEL[level], count: dist[level] || 0 }));
 
   return (
     <div className="space-y-6">
-      
-      {/* KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Card className="bg-slate-900 border-slate-800">
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium text-slate-400 mb-1">Total Segments</p>
-                <h3 className="text-2xl font-bold text-slate-100">{data.total_segments}</h3>
-              </div>
-              <div className="w-10 h-10 rounded-full bg-blue-900/30 flex items-center justify-center">
-                <Network className="w-5 h-5 text-blue-400" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-        
-        <Card className="bg-slate-900 border-slate-800">
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium text-slate-400 mb-1">Active Alerts</p>
-                <h3 className="text-2xl font-bold text-slate-100">{data.active_alerts}</h3>
-              </div>
-              <div className="w-10 h-10 rounded-full bg-orange-900/30 flex items-center justify-center">
-                <AlertTriangle className="w-5 h-5 text-orange-400" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+      {/* One strip of figures, not four look-alike cards. */}
+      <section
+        aria-label="Network figures"
+        className="grid grid-cols-2 lg:grid-cols-4 rounded-md border border-slate-800 bg-slate-900 divide-x divide-y lg:divide-y-0 divide-slate-800"
+      >
+        <Stat className="p-5" label="Segments monitored" value={data.total_segments} />
+        <Stat className="p-5" label="Active alerts" value={data.active_alerts} tone={data.active_alerts ? 'orange' : undefined} />
+        <Stat className="p-5" label="Critical alerts" value={data.critical_alerts} tone={data.critical_alerts ? 'red' : undefined} />
+        <Stat
+          className="p-5"
+          label="Congested now"
+          value={congested}
+          tone={congested ? 'amber' : undefined}
+          hint={`${share(congested)}% of the network moderate or worse`}
+        />
+      </section>
 
-        <Card className="bg-slate-900 border-slate-800">
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium text-slate-400 mb-1">Critical Alerts</p>
-                <h3 className="text-2xl font-bold text-slate-100">{data.critical_alerts}</h3>
-              </div>
-              <div className="w-10 h-10 rounded-full bg-red-900/30 flex items-center justify-center">
-                <AlertOctagon className="w-5 h-5 text-red-400" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-slate-900 border-slate-800">
-          <CardContent className="p-6">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-xs font-medium text-slate-400 mb-1">Total Congested</p>
-                <h3 className="text-2xl font-bold text-slate-100">
-                  {(data.congestion_distribution['MODERATE'] || 0) + (data.congestion_distribution['HEAVY'] || 0) + (data.congestion_distribution['STANDSTILL'] || 0)}
-                </h3>
-              </div>
-              <div className="w-10 h-10 rounded-full bg-yellow-900/30 flex items-center justify-center">
-                <Activity className="w-5 h-5 text-yellow-400" />
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Congestion Distribution Chart */}
-      <Card className="bg-slate-900 border-slate-800">
+      <Card>
         <CardHeader>
-          <CardTitle>Congestion Distribution</CardTitle>
+          <CardTitle>Congestion right now</CardTitle>
+          <span className="text-sm text-slate-400">Latest reading on each segment</span>
         </CardHeader>
-        <CardContent>
-          <div className="h-72 w-full mt-4">
+        <CardContent className="grid gap-8 lg:grid-cols-[1fr_280px]">
+          <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={congestionData} margin={{ top: 10, right: 10, left: -20, bottom: 20 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#334155" vertical={false} />
-                <XAxis 
-                  dataKey="name" 
-                  stroke="#94a3b8" 
-                  fontSize={12} 
-                  tickLine={false} 
-                  axisLine={false}
-                  dy={10}
+              <BarChart data={rows} layout="vertical" margin={{ top: 4, right: 24, left: 8, bottom: 4 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#2a2f35" horizontal={false} />
+                <XAxis type="number" stroke="#a0a8b0" fontSize={12} tickLine={false} axisLine={false} allowDecimals={false} />
+                <YAxis type="category" dataKey="name" stroke="#a0a8b0" fontSize={13} tickLine={false} axisLine={false} width={84} />
+                <Tooltip
+                  cursor={{ fill: '#2a2f35', opacity: 0.5 }}
+                  contentStyle={{ backgroundColor: '#1a1d21', borderColor: '#3d434a', borderRadius: '6px' }}
+                  itemStyle={{ color: '#e9ebed' }}
+                  labelStyle={{ color: '#a0a8b0' }}
+                  formatter={(value) => [`${value} segments`, 'Count']}
                 />
-                <YAxis 
-                  stroke="#94a3b8" 
-                  fontSize={12} 
-                  tickLine={false} 
-                  axisLine={false}
-                  allowDecimals={false}
-                />
-                <Tooltip 
-                  cursor={{ fill: '#334155', opacity: 0.4 }}
-                  contentStyle={{ backgroundColor: '#0f172a', borderColor: '#1e293b', borderRadius: '8px' }}
-                  itemStyle={{ color: '#f8fafc' }}
-                />
-                <Bar dataKey="count" radius={[4, 4, 0, 0]}>
-                  {congestionData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={getColor(entry.level)} />
+                <Bar dataKey="count" radius={[0, 3, 3, 0]} barSize={22}>
+                  {rows.map((row) => (
+                    <Cell key={row.level} fill={CONGESTION_COLOR[row.level]} />
                   ))}
                 </Bar>
               </BarChart>
             </ResponsiveContainer>
           </div>
+
+          <ul className="space-y-3 self-center" aria-label="Congestion breakdown">
+            {rows.map((row) => (
+              <li key={row.level} className="flex items-center gap-3 text-sm">
+                <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ backgroundColor: CONGESTION_COLOR[row.level] }} aria-hidden="true" />
+                <span className="text-slate-300 flex-1">{row.name}</span>
+                <span className="font-display text-lg font-semibold tabular-nums text-slate-100">{row.count}</span>
+                <span className="w-10 text-right tabular-nums text-slate-500">{share(row.count)}%</span>
+              </li>
+            ))}
+          </ul>
         </CardContent>
       </Card>
     </div>

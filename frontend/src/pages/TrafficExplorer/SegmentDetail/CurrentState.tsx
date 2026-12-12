@@ -1,13 +1,16 @@
-import { useLatestReading } from '../../../api/queries';
+import { useLatestReading, useSegment } from '../../../api/queries';
 import { Spinner } from '../../../components/ui/Spinner';
-import { Activity, Car, Clock } from 'lucide-react';
+import { CONGESTION_COLOR, CONGESTION_LABEL } from '../../../components/ui/congestion';
+import { SectionHeading, TimeAgo } from '../../../components/ui/primitives';
+import type { CongestionLevel } from '../../../api/models';
 
 export function CurrentState({ segmentId }: { segmentId: string }) {
   const { data: reading, isLoading, isError } = useLatestReading(segmentId);
+  const { data: segment } = useSegment(segmentId);
 
   if (isLoading) {
     return (
-      <div className="border border-slate-800 rounded-lg p-4 flex justify-center">
+      <div className="rounded-md border border-slate-800 p-4 flex justify-center">
         <Spinner size={24} />
       </div>
     );
@@ -15,56 +18,47 @@ export function CurrentState({ segmentId }: { segmentId: string }) {
 
   if (isError || !reading) {
     return (
-      <div className="border border-slate-800 rounded-lg p-4 text-center text-sm text-slate-400">
+      <div className="rounded-md border border-dashed border-slate-800 p-4 text-center text-sm text-slate-400">
         Current reading unavailable.
       </div>
     );
   }
 
-  const getCongestionColor = (level: string) => {
-    switch (level) {
-      case 'FREE_FLOW':
-      case 'LIGHT': return 'text-green-400';
-      case 'MODERATE': return 'text-yellow-400';
-      case 'HEAVY': return 'text-orange-400';
-      case 'STANDSTILL': return 'text-red-400';
-      default: return 'text-slate-400';
-    }
-  };
+  const level = reading.congestion_level as CongestionLevel;
+  // "Usual" speed: measured free flow from the live feed, else the posted limit.
+  const usual = segment ? segment.free_flow_speed_kmh || segment.speed_limit_kmh : null;
+  const share = usual ? Math.round((reading.average_speed_kmh / usual) * 100) : null;
 
   return (
-    <div className="border border-slate-800 rounded-lg bg-slate-950 p-4">
-      <h3 className="text-sm font-semibold text-slate-300 mb-4 flex items-center gap-2">
-        <Activity className="w-4 h-4" /> Current State
-      </h3>
-      
-      <div className="grid grid-cols-2 gap-4">
-        <div>
-          <div className="text-xs text-slate-500 mb-1">Status</div>
-          <div className={`font-semibold ${getCongestionColor(reading.congestion_level)}`}>
-            {reading.congestion_level.replace('_', ' ')}
-          </div>
+    <div>
+      <SectionHeading action={<span className="text-xs text-slate-500">Updated <TimeAgo value={reading.recorded_at} /></span>}>
+        Right now
+      </SectionHeading>
+      <div className="rounded-md border border-slate-800 bg-slate-950/40 p-4">
+        <div className="flex items-end justify-between gap-4">
+          <p className="font-display text-5xl font-semibold leading-none tabular-nums text-slate-50">
+            {reading.average_speed_kmh.toFixed(1)}
+            <span className="ml-1 text-lg font-medium text-slate-400">km/h</span>
+          </p>
+          <p className="flex items-center gap-2 text-[15px] font-semibold" style={{ color: CONGESTION_COLOR[level] }}>
+            <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: CONGESTION_COLOR[level] }} aria-hidden="true" />
+            {CONGESTION_LABEL[level] ?? level}
+          </p>
         </div>
-        <div>
-          <div className="text-xs text-slate-500 mb-1">Avg Speed</div>
-          <div className="font-semibold text-slate-200">
-            {reading.average_speed_kmh.toFixed(1)} km/h
-          </div>
-        </div>
-        <div>
-          <div className="text-xs text-slate-500 mb-1">Vehicles Detected</div>
-          <div className="font-semibold text-slate-200 flex items-center gap-1">
-            <Car className="w-3 h-3 text-slate-400" />
-            {reading.vehicle_count}
-          </div>
-        </div>
-        <div>
-          <div className="text-xs text-slate-500 mb-1">Last Updated</div>
-          <div className="font-semibold text-slate-200 flex items-center gap-1 text-sm">
-            <Clock className="w-3 h-3 text-slate-400" />
-            {new Date(reading.recorded_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-          </div>
-        </div>
+        {share !== null && usual !== null && (
+          <>
+            <div className="mt-4 h-1.5 rounded-full bg-slate-800 overflow-hidden" aria-hidden="true">
+              <div className="h-full rounded-full" style={{ width: `${Math.min(100, share)}%`, backgroundColor: CONGESTION_COLOR[level] }} />
+            </div>
+            <p className="mt-2 text-sm text-slate-400">
+              {share}% of its usual {Math.round(usual)} km/h
+              {segment?.free_flow_speed_kmh ? ' (measured free flow)' : ' (speed limit)'}
+            </p>
+          </>
+        )}
+        <p className="mt-3 text-sm text-slate-400">
+          <span className="font-medium text-slate-200 tabular-nums">{reading.vehicle_count}</span> vehicles in the last reading
+        </p>
       </div>
     </div>
   );

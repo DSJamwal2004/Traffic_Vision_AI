@@ -38,10 +38,10 @@ export function PredictionCenter() {
   const matchingPrediction = upcoming?.find(p => p.horizon_minutes === selectedHorizon) || null;
 
   return (
-    <div className="flex flex-col h-full overflow-hidden p-4 md:p-6">
+    <div className="flex flex-col lg:h-full lg:overflow-hidden p-4 md:p-6">
       <div className="flex-none pb-4 border-b border-slate-800">
-        <h1 className="text-2xl font-bold text-slate-100">Prediction Center</h1>
-        <p className="text-sm text-slate-400">Generate and inspect ML-powered traffic congestion forecasts.</p>
+        <h2 className="sr-only">Prediction Center</h2>
+        <p className="text-sm text-slate-400">Forecast speed and congestion 15 to 60 minutes ahead on any segment.</p>
       </div>
 
       <div className="flex-none py-4 border-b border-slate-800">
@@ -53,11 +53,11 @@ export function PredictionCenter() {
         />
       </div>
 
-      <div className="flex-1 flex flex-col lg:flex-row mt-4 gap-6 min-h-0 overflow-hidden">
+      <div className="flex-1 flex flex-col lg:flex-row mt-4 gap-6 lg:min-h-0 lg:overflow-hidden">
         {/* Main Panel */}
-        <div className="w-full lg:flex-1 h-full overflow-y-auto pr-2 space-y-6">
+        <div className="w-full lg:flex-1 lg:h-full lg:overflow-y-auto pr-2 space-y-6">
           {!selectedSegmentId ? (
-            <div className="h-full flex items-center justify-center border border-dashed border-slate-700 rounded-lg">
+            <div className="min-h-48 h-full flex items-center justify-center border border-dashed border-slate-700 rounded-lg">
               <div className="text-center text-slate-500">
                 <p>Select a segment to view or generate forecasts.</p>
               </div>
@@ -89,7 +89,7 @@ export function PredictionCenter() {
         </div>
 
         {/* Context Sidebar */}
-        <div className="w-full lg:w-80 flex-none h-auto overflow-y-auto space-y-4">
+        <div className="w-full lg:w-80 flex-none h-auto lg:overflow-y-auto space-y-4">
           {selectedSegmentId && segment && (
             <>
               <CurrentState segmentId={selectedSegmentId} />

@@ -20,6 +20,8 @@ from app.models.alert import Alert, AlertType, AlertSeverity, AlertStatus  # noq
 from app.models.prediction import TrafficPrediction, PredictionStatus  # noqa: F401
 from app.models.route import Route, RouteSegment  # noqa: F401
 from app.models.notification import Notification, NotificationStatus  # noqa: F401
+from app.models.job_lease import BackgroundJobLease  # noqa: F401
+from app.models.rate_limit import RateLimitBucket  # noqa: F401
 
 __all__ = [
     "User", "UserRole",
@@ -30,4 +32,6 @@ __all__ = [
     "TrafficPrediction", "PredictionStatus",
     "Route", "RouteSegment",
     "Notification", "NotificationStatus",
+    "BackgroundJobLease",
+    "RateLimitBucket",
 ]

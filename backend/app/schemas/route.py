@@ -130,7 +130,7 @@ class SegmentEstimateItem(BaseModel):
     length_km: float
     speed_used_kmh: float
     estimated_minutes: float
-    data_source: str  # "reading" or "speed_limit"
+    data_source: str  # "reading", "maps_provider" (AUDIT-021, opt-in) or "speed_limit"
 
 
 class TravelTimeEstimateRead(BaseModel):

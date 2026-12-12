@@ -1,9 +1,10 @@
 import { Bell, Menu, User } from 'lucide-react';
 import { useLocation, useNavigate, Link } from 'react-router-dom';
 import { useState, useRef, useEffect } from 'react';
-import { useNotifications, useMarkNotificationRead, useCongestionHeatmap } from '../api/queries';
+import { useNotifications, useMarkNotificationRead, useCongestionHeatmap, useTrafficFeedInfo } from '../api/queries';
 import { useAuth } from '../contexts/AuthContext';
 import { TrafficFeedStatus } from './ui/TrafficFeedStatus';
+import { pageTitle } from './pageTitles';
 
 interface HeaderProps {
   onMenuClick: () => void;
@@ -20,6 +21,7 @@ export function Header({ onMenuClick }: HeaderProps) {
   // Only fetch notifications if authenticated
   const { data: notifications } = useNotifications();
   const { data: heatmapData } = useCongestionHeatmap();
+  const { data: trafficFeed } = useTrafficFeedInfo();
   const { mutate: markRead } = useMarkNotificationRead();
   
   let maxRecordedAt = null;
@@ -52,26 +54,10 @@ export function Header({ onMenuClick }: HeaderProps) {
     }
   };
 
-  const getPageTitle = () => {
-    const path = location.pathname;
-    if (path === '/' || path === '/dashboard') return 'Dashboard';
-    if (path.startsWith('/traffic')) return 'Traffic Explorer';
-    if (path.startsWith('/predictions')) return 'Prediction Center';
-    if (path.startsWith('/routes')) return 'Route Intelligence';
-    if (path.startsWith('/alerts')) return 'Alerts & Incidents';
-    if (path.startsWith('/notifications')) return 'Notifications';
-    if (path.startsWith('/analytics')) return 'System Analytics';
-    if (path.startsWith('/reports')) return 'Reporting Center';
-    if (path === '/admin/cameras') return 'Administration — Cameras';
-    if (path === '/admin/segments') return 'Administration — Segments';
-    if (path === '/admin/routes') return 'Administration — Routes';
-    if (path.startsWith('/admin')) return 'Administration';
-    if (path === '/profile') return 'User Profile';
-    return 'Traffic Vision AI';
-  };
+  const getPageTitle = () => pageTitle(location.pathname);
 
   return (
-    <header className="h-16 border-b border-slate-800 bg-slate-900/50 backdrop-blur-sm flex items-center justify-between px-4 lg:px-8 z-20 sticky top-0">
+    <header className="h-16 border-b border-slate-800 bg-asphalt/85 backdrop-blur-sm flex items-center justify-between px-4 lg:px-8 z-20 sticky top-0">
       <div className="flex items-center gap-4">
         <button 
           onClick={onMenuClick}
@@ -80,13 +66,13 @@ export function Header({ onMenuClick }: HeaderProps) {
         >
           <Menu className="w-5 h-5" />
         </button>
-        <h1 className="text-lg font-semibold text-white">
+        <h1 className="text-2xl font-bold text-slate-50 tracking-wide">
           {getPageTitle()}
         </h1>
       </div>
 
       <div className="flex items-center gap-2 lg:gap-4">
-        <TrafficFeedStatus lastUpdated={maxRecordedAt} />
+        <TrafficFeedStatus lastUpdated={maxRecordedAt} feed={trafficFeed} />
         
         <div className="h-6 w-px bg-slate-800 hidden lg:block mx-1"></div>
 
@@ -137,7 +123,7 @@ export function Header({ onMenuClick }: HeaderProps) {
                             <div className="text-xs text-slate-400 mt-0.5 line-clamp-2">
                               {n.message}
                             </div>
-                            <div className="text-[10px] text-slate-500 mt-1">
+                            <div className="text-xs text-slate-500 mt-1">
                               {new Date(n.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                             </div>
                           </div>

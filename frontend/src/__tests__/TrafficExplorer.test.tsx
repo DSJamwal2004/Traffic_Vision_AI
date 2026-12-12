@@ -50,7 +50,7 @@ vi.mock('recharts', () => {
 describe('TrafficExplorer', () => {
   const mockSegments = [
     { id: 'seg-1', name: 'Main St', status: 'ACTIVE', camera_id: 'cam-1', length_km: 1.5, speed_limit_kmh: 60 },
-    { id: 'seg-2', name: 'Broadway', status: 'MAINTENANCE', camera_id: null, length_km: 2.0, speed_limit_kmh: 50 },
+    { id: 'seg-2', name: 'Broadway', status: 'UNDER_MAINTENANCE', camera_id: null, length_km: 2.0, speed_limit_kmh: 50 },
   ];
 
   beforeEach(() => {
@@ -189,7 +189,7 @@ describe('TrafficExplorer', () => {
       expect(screen.getByText('Accident')).toBeInTheDocument();
       expect(screen.getByText('Open Prediction Center')).toBeInTheDocument();
       expect(screen.getByText('High Risk')).toBeInTheDocument();
-      expect(screen.getByText(/Camera ID:/)).toBeInTheDocument();
+      expect(screen.getByText('Linked camera')).toBeInTheDocument();
     });
 
     it('renders empty states gracefully', () => {
@@ -200,7 +200,27 @@ describe('TrafficExplorer', () => {
       expect(screen.getByText('No active alerts for this segment.')).toBeInTheDocument();
       expect(screen.getByText('Open Prediction Center')).toBeInTheDocument();
       expect(screen.getByText('No AI insights generated yet.')).toBeInTheDocument();
-      expect(screen.queryByText(/Camera ID:/)).not.toBeInTheDocument(); // No camera linked
+      expect(screen.queryByText('Linked camera')).not.toBeInTheDocument(); // No camera linked
+    });
+  });
+
+  describe('Operations Panel RBAC (AUDIT-019)', () => {
+    it('does not request insights for PUBLIC_USER and explains why', () => {
+      (useAuth as any).mockReturnValue({ role: 'PUBLIC_USER' });
+      renderComponent();
+      fireEvent.click(screen.getByText('Main St'));
+
+      expect(useInsights).toHaveBeenCalledWith('seg-1', false);
+      expect(useInsights).not.toHaveBeenCalledWith('seg-1', true);
+      expect(screen.getByText(/AI insights are available to traffic controllers/)).toBeInTheDocument();
+    });
+
+    it('requests insights for TRAFFIC_CONTROLLER', () => {
+      (useAuth as any).mockReturnValue({ role: 'TRAFFIC_CONTROLLER' });
+      renderComponent();
+      fireEvent.click(screen.getByText('Main St'));
+
+      expect(useInsights).toHaveBeenCalledWith('seg-1', true);
     });
   });
 

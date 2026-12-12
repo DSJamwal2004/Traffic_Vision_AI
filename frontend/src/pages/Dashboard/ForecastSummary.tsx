@@ -78,7 +78,7 @@ export function ForecastSummary({ segmentId }: ForecastSummaryProps) {
             Forecast
           </div>
           {predictions[0]?.model_version && (
-            <span className="text-[10px] text-slate-500 font-mono bg-slate-800 px-1.5 py-0.5 rounded">
+            <span className="text-xs text-slate-500 font-mono bg-slate-800 px-1.5 py-0.5 rounded">
               {predictions[0].model_version}
             </span>
           )}
@@ -107,13 +107,13 @@ export function ForecastSummary({ segmentId }: ForecastSummaryProps) {
                 
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <div className="text-[10px] uppercase text-slate-500 tracking-wider mb-0.5">Speed</div>
+                    <div className="text-xs text-slate-500 mb-0.5">Speed</div>
                     <div className="text-sm font-semibold text-slate-200">
                       {pred.predicted_avg_speed_kmh !== null ? `${pred.predicted_avg_speed_kmh.toFixed(0)} km/h` : 'N/A'}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[10px] uppercase text-slate-500 tracking-wider mb-0.5">Volume</div>
+                    <div className="text-xs text-slate-500 mb-0.5">Volume</div>
                     <div className="text-sm font-semibold text-slate-200">
                       {pred.predicted_vehicle_count !== null ? pred.predicted_vehicle_count : 'N/A'}
                     </div>
@@ -121,7 +121,7 @@ export function ForecastSummary({ segmentId }: ForecastSummaryProps) {
                 </div>
 
                 {pred.confidence_score !== null && (
-                  <div className="w-full bg-slate-800 rounded-full h-1 mt-2 flex overflow-hidden" title={`Confidence: ${(pred.confidence_score * 100).toFixed(0)}%`}>
+                  <div className="w-full bg-slate-800 rounded-full h-1 mt-2 flex overflow-hidden" title={`Model agreement (not a probability): ${(pred.confidence_score * 100).toFixed(0)}%`}>
                     <div 
                       className="bg-indigo-500 h-1" 
                       style={{ width: `${pred.confidence_score * 100}%` }}

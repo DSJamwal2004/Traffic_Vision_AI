@@ -14,6 +14,7 @@ in main.py BEFORE calling register_middleware(app).
 """
 import logging
 import time
+import re
 import uuid
 
 from fastapi import FastAPI
@@ -27,6 +28,21 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 
+_REQUEST_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{8,64}$")
+
+
+def sanitize_request_id(value: str | None) -> str:
+    """
+    Accept a client-supplied X-Request-ID only if it is 8-64 characters from
+    [A-Za-z0-9._-] (UUIDs and common trace ids); otherwise generate a UUID.
+    Prevents log injection (newlines, control characters) and oversized
+    values being echoed into logs and responses (AUDIT-029).
+    """
+    if value and _REQUEST_ID_PATTERN.fullmatch(value):
+        return value
+    return str(uuid.uuid4())
+
+
 class RequestIDMiddleware(BaseHTTPMiddleware):
     """
     Attach a unique X-Request-ID header to every request and response.
@@ -37,7 +53,7 @@ class RequestIDMiddleware(BaseHTTPMiddleware):
     """
 
     async def dispatch(self, request: Request, call_next: RequestResponseEndpoint) -> Response:
-        request_id = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+        request_id = sanitize_request_id(request.headers.get("X-Request-ID"))
         request.state.request_id = request_id
 
         response = await call_next(request)
@@ -104,8 +120,10 @@ def register_middleware(app: FastAPI) -> None:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=settings.cors_origins_list,
-        allow_credentials=True,
+        # Authentication uses an Authorization: Bearer header, not cookies, so
+        # credentialed CORS is unnecessary (AUDIT-015). Origins stay explicit.
+        allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
-        expose_headers=["X-Request-ID"],
+        expose_headers=["X-Request-ID", "X-Total-Count", "Retry-After"],
     )

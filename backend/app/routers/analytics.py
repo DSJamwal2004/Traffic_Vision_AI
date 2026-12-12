@@ -11,7 +11,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 
-from app.dependencies.auth import require_role
+from app.dependencies.auth import get_current_user, require_role
 from app.dependencies.analytics import get_analytics_service
 from app.models.user import UserRole
 from app.models.prediction import PredictionStatus
@@ -29,7 +29,14 @@ from app.services.analytics_service import AnalyticsService
 from app.services.insight_service import InsightService
 from app.dependencies.insight import get_insight_service
 
-router = APIRouter(prefix="/analytics", tags=["Analytics"])
+# Every analytics endpoint requires an authenticated, active user (AUDIT-004).
+# Role-restricted endpoints additionally declare require_role(...); FastAPI
+# resolves get_current_user once per request, so the checks do not duplicate work.
+router = APIRouter(
+    prefix="/analytics",
+    tags=["Analytics"],
+    dependencies=[Depends(get_current_user)],
+)
 
 
 @router.get("/summary", response_model=AnalyticsSummaryRead)
@@ -50,23 +57,30 @@ async def get_congestion_heatmap(
 
 @router.get("/peak-hours", response_model=list[PeakHourRead])
 async def get_peak_hours(
-    from_dt: datetime | None = Query(None),
-    to_dt: datetime | None = Query(None),
+    from_dt: datetime | None = Query(None, description="Start (inclusive). Defaults to to_dt - 24h."),
+    to_dt: datetime | None = Query(None, description="End (inclusive). Defaults to now."),
     service: AnalyticsService = Depends(get_analytics_service),
 ) -> list[PeakHourRead]:
-    """Hourly vehicle count averages."""
+    """Hourly vehicle count averages.
+
+    Bounded: defaults to the last 24 hours; at most 30 days per request.
+    """
     return await service.get_peak_hour_averages(from_dt, to_dt)
 
 
 @router.get("/segments/{segment_id}/history", response_model=list[HistoryBucketRead])
 async def get_segment_history(
     segment_id: UUID,
-    bucket_minutes: int = Query(60),
-    from_dt: datetime | None = Query(None),
-    to_dt: datetime | None = Query(None),
+    bucket_minutes: int = Query(60, description="Bucket size in minutes: 5, 15, 30 or 60."),
+    from_dt: datetime | None = Query(None, description="Start (inclusive). Defaults to to_dt - 24h."),
+    to_dt: datetime | None = Query(None, description="End (inclusive). Defaults to now."),
     service: AnalyticsService = Depends(get_analytics_service),
 ) -> list[HistoryBucketRead]:
-    """Historical readings (date range, aggregated)."""
+    """Historical readings aggregated into time buckets.
+
+    Bounded: defaults to the last 24 hours; at most 90 days per request and at
+    most 10,000 buckets. Naive datetimes are interpreted as UTC.
+    """
     return await service.get_segment_history(segment_id, from_dt, to_dt, bucket_minutes)
 
 

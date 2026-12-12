@@ -6,13 +6,19 @@ import { BaseMap } from '../../../components/ui/Map/BaseMap';
 
 import { CameraForm } from './CameraForm';
 import { ConfirmDialog } from '../../../components/ui/ConfirmDialog';
+import { SPLIT_LAYOUT_QUERY, useMediaQuery } from '../../../hooks/useMediaQuery';
+import { EmptyState, FactGrid, SEGMENT_STATUS_TONE, StatusPill, humanize } from '../../../components/ui/primitives';
 
 export function CameraManager() {
   const { data: cameras, isLoading, error, refetch, isRefetching } = useCameras();
   const deleteMutation = useDeleteCamera();
 
-  const [selectedCamera, setSelectedCamera] = useState<CameraRead | null>(null);
+  const [pickedCamera, setSelectedCamera] = useState<CameraRead | null>(null);
   const [isFormOpen, setIsFormOpen] = useState(false);
+  // Side by side (tablet and up), show the first camera instead of an empty detail
+  // pane. Forms use only what the user picked, so "new" never starts pre-filled.
+  const isSplitLayout = useMediaQuery(SPLIT_LAYOUT_QUERY);
+  const selectedCamera = pickedCamera ?? (isSplitLayout ? cameras?.[0] ?? null : null);
   const [isDeleting, setIsDeleting] = useState<CameraRead | null>(null);
 
   const handleEdit = (camera: CameraRead) => {
@@ -52,10 +58,10 @@ export function CameraManager() {
       <div className="flex h-full items-center justify-center p-8">
         <div className="text-center">
           <AlertTriangle className="w-12 h-12 text-red-500 mx-auto mb-4" />
-          <h2 className="text-lg font-semibold text-white mb-2">Error Loading Cameras</h2>
+          <h2 className="font-display text-lg font-semibold text-slate-100 mb-2">Cameras could not be loaded</h2>
           <p className="text-slate-400 mb-4">{(error as Error).message}</p>
-          <button onClick={() => refetch()} className="px-4 py-2 bg-slate-800 text-white rounded-md hover:bg-slate-700">
-            Try Again
+          <button onClick={() => refetch()} className="btn btn-secondary">
+            Try again
           </button>
         </div>
       </div>
@@ -66,23 +72,22 @@ export function CameraManager() {
     <div className="h-full flex flex-col md:flex-row overflow-hidden">
       {/* List Pane */}
       <div className={`w-full md:w-1/3 flex flex-col border-r border-slate-800 ${isFormOpen ? 'hidden md:flex' : 'flex'}`}>
-        <div className="p-4 border-b border-slate-800 flex items-center justify-between bg-slate-900/50">
-          <h2 className="text-lg font-semibold text-white flex items-center gap-2">
-            <Camera className="w-5 h-5 text-blue-500" />
-            Cameras ({cameras?.length || 0})
+        <div className="px-4 py-3 border-b border-slate-800 flex items-center justify-between">
+          <h2 className="font-display text-lg font-semibold tracking-wide text-slate-100">
+            Cameras <span className="text-slate-500 font-medium">({cameras?.length || 0})</span>
           </h2>
           <div className="flex items-center gap-2">
             <button
               onClick={() => refetch()}
               className="p-1.5 text-slate-400 hover:text-white rounded-md hover:bg-slate-800 transition-colors"
-              title="Refresh"
+              title="Refresh" aria-label="Refresh cameras"
             >
               <RefreshCw className={`w-4 h-4 ${isRefetching ? 'animate-spin' : ''}`} />
             </button>
             <button
               onClick={handleCreate}
-              className="p-1.5 bg-blue-600 text-white rounded-md hover:bg-blue-700 transition-colors"
-              title="New Camera"
+              className="btn-icon btn-primary"
+              title="New camera" aria-label="New camera"
             >
               <Plus className="w-4 h-4" />
             </button>
@@ -91,34 +96,29 @@ export function CameraManager() {
         
         <div className="flex-1 overflow-y-auto p-2 space-y-1">
           {cameras?.map((camera) => (
-            <div
+            <button
+              type="button"
               key={camera.id}
+              aria-current={selectedCamera?.id === camera.id ? 'true' : undefined}
               onClick={() => {
                 setSelectedCamera(camera);
                 setIsFormOpen(false);
               }}
-              className={`p-3 rounded-md cursor-pointer transition-colors border ${
+              className={`w-full text-left px-3 py-2.5 rounded-md transition-colors duration-150 border ${
                 selectedCamera?.id === camera.id
-                  ? 'bg-slate-800/80 border-blue-500/50'
-                  : 'bg-transparent border-transparent hover:bg-slate-800/50'
+                  ? 'bg-slate-800 border-blue-500/60'
+                  : 'bg-transparent border-transparent hover:bg-slate-800/60'
               }`}
             >
-              <div className="flex items-start justify-between mb-1">
-                <h3 className="text-sm font-medium text-white truncate pr-2">{camera.name}</h3>
-                <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-medium whitespace-nowrap ${
-                  camera.status === 'ACTIVE' ? 'bg-emerald-500/10 text-emerald-400' :
-                  camera.status === 'INACTIVE' ? 'bg-slate-500/10 text-slate-400' :
-                  camera.status === 'MAINTENANCE' ? 'bg-yellow-500/10 text-yellow-400' :
-                  'bg-red-500/10 text-red-400'
-                }`}>
-                  {camera.status}
-                </span>
-              </div>
-              <p className="text-xs text-slate-400 truncate flex items-center gap-1">
-                <MapPin className="w-3 h-3" />
+              <span className="flex items-start justify-between gap-2">
+                <span className="text-[15px] font-medium text-slate-100 truncate">{camera.name}</span>
+                <StatusPill tone={SEGMENT_STATUS_TONE[camera.status] ?? 'grey'} className="shrink-0">{humanize(camera.status)}</StatusPill>
+              </span>
+              <span className="mt-0.5 flex items-center gap-1 text-sm text-slate-400 truncate">
+                <MapPin className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 {camera.location_name}
-              </p>
-            </div>
+              </span>
+            </button>
           ))}
           {(!cameras || cameras.length === 0) && (
             <div className="p-8 text-center text-slate-500">
@@ -129,22 +129,22 @@ export function CameraManager() {
       </div>
 
       {/* Detail/Form Pane */}
-      <div className={`flex-1 bg-slate-950 overflow-y-auto ${!selectedCamera && !isFormOpen ? 'hidden md:block' : 'block'}`}>
+      <div className={`flex-1 overflow-y-auto ${!selectedCamera && !isFormOpen ? 'hidden md:block' : 'block'}`}>
         {isFormOpen ? (
           <div className="p-6 max-w-3xl mx-auto">
             <CameraForm
-              initialData={selectedCamera || undefined}
+              initialData={pickedCamera || undefined}
               onSuccess={() => setIsFormOpen(false)}
               onCancel={() => setIsFormOpen(false)}
             />
           </div>
         ) : selectedCamera ? (
           <div className="h-full flex flex-col">
-            <div className="p-6 border-b border-slate-800 bg-slate-900/30">
-              <div className="flex items-start justify-between mb-4">
-                <div>
-                  <h2 className="text-2xl font-bold text-white mb-1">{selectedCamera.name}</h2>
-                  <p className="text-slate-400 flex items-center gap-2">
+            <div className="p-6 border-b border-slate-800">
+              <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4 mb-5">
+                <div className="min-w-0">
+                  <h2 className="font-display text-2xl font-bold tracking-wide text-slate-50">{selectedCamera.name}</h2>
+                  <p className="mt-1 text-slate-400 flex items-center gap-2">
                     <MapPin className="w-4 h-4" />
                     {selectedCamera.location_name}
                   </p>
@@ -152,14 +152,14 @@ export function CameraManager() {
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => handleEdit(selectedCamera)}
-                    className="flex items-center gap-2 px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-white rounded-md transition-colors text-sm font-medium"
+                    className="btn btn-sm btn-secondary"
                   >
                     <Edit2 className="w-4 h-4" />
                     Edit
                   </button>
                   <button
                     onClick={() => setIsDeleting(selectedCamera)}
-                    className="flex items-center gap-2 px-3 py-1.5 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded-md transition-colors text-sm font-medium"
+                    className="btn btn-sm btn-danger"
                   >
                     <Trash2 className="w-4 h-4" />
                     Delete
@@ -167,20 +167,14 @@ export function CameraManager() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4 mt-6">
-                <div className="bg-slate-900 rounded-md p-3 border border-slate-800">
-                  <p className="text-xs text-slate-500 mb-1">Status</p>
-                  <p className="text-sm font-medium text-white">{selectedCamera.status}</p>
-                </div>
-                <div className="bg-slate-900 rounded-md p-3 border border-slate-800">
-                  <p className="text-xs text-slate-500 mb-1">Coordinates</p>
-                  <p className="text-sm font-medium text-white">{selectedCamera.latitude.toFixed(4)}, {selectedCamera.longitude.toFixed(4)}</p>
-                </div>
-                <div className="bg-slate-900 rounded-md p-3 border border-slate-800 col-span-2">
-                  <p className="text-xs text-slate-500 mb-1">Description</p>
-                  <p className="text-sm text-slate-300">{selectedCamera.description || 'No description provided.'}</p>
-                </div>
-              </div>
+              <FactGrid
+                columns={3}
+                items={[
+                  { label: 'Status', value: <StatusPill tone={SEGMENT_STATUS_TONE[selectedCamera.status] ?? 'grey'}>{humanize(selectedCamera.status)}</StatusPill> },
+                  { label: 'Coordinates', value: `${selectedCamera.latitude.toFixed(4)}, ${selectedCamera.longitude.toFixed(4)}` },
+                  { label: 'Description', value: selectedCamera.description || 'No description' },
+                ]}
+              />
             </div>
 
             <div className="flex-1 relative min-h-[300px]">
@@ -192,18 +186,15 @@ export function CameraManager() {
             </div>
           </div>
         ) : (
-          <div className="h-full flex items-center justify-center text-slate-500">
-            <div className="text-center">
-              <Camera className="w-12 h-12 mx-auto mb-4 opacity-20" />
-              <p>Select a camera to view details or create a new one.</p>
-            </div>
+          <div className="h-full grid place-items-center">
+            <EmptyState icon={Camera} title="Pick a camera" hint="Its details and location open here, or add a new one with the + button." />
           </div>
         )}
       </div>
 
       <ConfirmDialog
         isOpen={!!isDeleting}
-        title="Delete Camera"
+        title="Delete camera"
         message={`Are you sure you want to delete camera "${isDeleting?.name}"?\n\nIf this camera is currently assigned to active road segments, the operation will fail.`}
         confirmText="Delete"
         onConfirm={handleDelete}

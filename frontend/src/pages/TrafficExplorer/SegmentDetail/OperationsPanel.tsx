@@ -1,107 +1,104 @@
-import { useAlerts, useUpcomingPredictions, useInsights, useSegment } from '../../../api/queries';
+import { useAlerts, useUpcomingPredictions, useInsights, useSegment, useCameras } from '../../../api/queries';
 import { Spinner } from '../../../components/ui/Spinner';
-import { AlertCircle, BrainCircuit, LineChart, Video } from 'lucide-react';
+import { ArrowRight, BrainCircuit, Video } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { isOperatorRole } from '../../../api/roles';
+import { useAuth } from '../../../contexts/AuthContext';
+import { SEVERITY_COLOR, SectionHeading, humanize } from '../../../components/ui/primitives';
 
+const block = 'rounded-md border border-slate-800 bg-slate-950/40 p-4';
 
 export function OperationsPanel({ segmentId }: { segmentId: string }) {
-  const { data: alerts, isLoading: alertsLoading } = useAlerts(segmentId);
+  const { data: alerts, isLoading: alertsLoading } = useAlerts(segmentId, { status: 'ACTIVE' });
   const { isLoading: predsLoading } = useUpcomingPredictions(segmentId);
-  const { data: insight, isLoading: insightLoading } = useInsights(segmentId);
+  const { role } = useAuth();
+  const canViewInsights = isOperatorRole(role);
+  const { data: insight, isLoading: insightLoading } = useInsights(segmentId, canViewInsights);
   const { data: segment, isLoading: segmentLoading } = useSegment(segmentId);
+  const { data: cameras } = useCameras();
 
-  const activeAlerts = alerts?.filter(a => a.status === 'ACTIVE') || [];
+  const activeAlerts = alerts?.filter((a) => a.status === 'ACTIVE') || [];
+  const camera = segment?.camera_id ? cameras?.find((c) => c.id === segment.camera_id) : undefined;
 
   return (
-    <div className="space-y-4">
-      {/* ALERTS PREVIEW */}
-      <div className="border border-slate-800 rounded-lg bg-slate-950 p-4">
-        <h3 className="text-sm font-semibold text-slate-300 mb-3 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-orange-400" /> Active Alerts
-          </div>
-          {activeAlerts.length > 0 && (
-            <span className="bg-red-500/20 text-red-400 text-xs px-2 py-0.5 rounded-full font-medium">
-              {activeAlerts.length}
-            </span>
-          )}
-        </h3>
+    <div className="space-y-6">
+      <section>
+        <SectionHeading
+          action={activeAlerts.length > 0 && <span className="text-sm font-medium text-red-300">{activeAlerts.length} active</span>}
+        >
+          Alerts here
+        </SectionHeading>
         {alertsLoading ? (
           <div className="flex justify-center p-2"><Spinner size={16} /></div>
         ) : activeAlerts.length > 0 ? (
-          <div className="space-y-2">
-            {activeAlerts.slice(0, 3).map(alert => (
-              <div key={alert.id} className="text-sm border-l-2 border-orange-500 pl-2 py-1">
-                <div className="font-medium text-slate-200">{alert.title}</div>
-                <div className="text-xs text-slate-400">{alert.severity} • {alert.alert_type}</div>
-              </div>
+          <ul className="space-y-2">
+            {activeAlerts.slice(0, 3).map((alert) => (
+              <li key={alert.id}>
+                <Link
+                  to={`/alerts?alert_id=${alert.id}`}
+                  className="relative block overflow-hidden rounded-md border border-slate-800 bg-slate-950/40 pl-4 pr-3 py-2.5 hover:border-slate-600"
+                >
+                  <span aria-hidden="true" className="absolute left-0 top-0 bottom-0 w-1" style={{ backgroundColor: SEVERITY_COLOR[alert.severity] ?? '#80888f' }} />
+                  <span className="block text-sm font-medium text-slate-100">{alert.title}</span>
+                  <span className="block text-xs text-slate-400">
+                    {humanize(alert.severity)}{alert.alert_type ? `, ${humanize(alert.alert_type).toLowerCase()}` : ''}
+                  </span>
+                </Link>
+              </li>
             ))}
-          </div>
+          </ul>
         ) : (
-          <div className="text-sm text-slate-500 text-center py-2">No active alerts for this segment.</div>
+          <p className="text-sm text-slate-500">No active alerts for this segment.</p>
         )}
-      </div>
+      </section>
 
-      <div className="border border-slate-800 rounded-lg bg-slate-950 p-4">
-        <h3 className="text-sm font-semibold text-slate-300 mb-3 flex items-center gap-2">
-          <LineChart className="w-4 h-4 text-blue-400" /> Forecast Availability
-        </h3>
+      <section>
+        <SectionHeading>Forecast</SectionHeading>
         {predsLoading ? (
           <div className="flex justify-center p-2"><Spinner size={16} /></div>
         ) : (
-          <div className="text-sm text-slate-300">
-            <p className="mb-2">View explicit predictions via the Prediction Center.</p>
-            <Link 
-              to={`/predictions?segment=${segmentId}`}
-              className="inline-block bg-blue-600/20 text-blue-400 hover:bg-blue-600/30 transition-colors px-3 py-1.5 rounded text-xs"
-            >
-              Open Prediction Center
+          <div className={`${block} flex items-center justify-between gap-3`}>
+            <p className="text-sm text-slate-300">Forecast this segment 15 to 60 minutes ahead.</p>
+            <Link to={`/predictions?segment=${segmentId}`} className="btn btn-sm btn-secondary shrink-0">
+              Open Prediction Center <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
             </Link>
           </div>
         )}
-      </div>
+      </section>
 
-      {/* AI INSIGHT */}
-      <div className="border border-slate-800 rounded-lg bg-slate-950 p-4">
-        <h3 className="text-sm font-semibold text-slate-300 mb-3 flex items-center gap-2">
-          <BrainCircuit className="w-4 h-4 text-indigo-400" /> AI Insight
-        </h3>
-        {insightLoading ? (
+      <section>
+        <SectionHeading>
+          <span className="inline-flex items-center gap-2">
+            <BrainCircuit className="w-4 h-4 text-indigo-300" aria-hidden="true" /> AI Insight
+          </span>
+        </SectionHeading>
+        {!canViewInsights ? (
+          <p className="text-sm text-slate-500">AI insights are available to traffic controllers and administrators.</p>
+        ) : insightLoading ? (
           <div className="flex justify-center p-2"><Spinner size={16} /></div>
         ) : insight ? (
-          <div className="space-y-2">
-            <div className="font-medium text-sm text-slate-200">{insight.title}</div>
-            <div className="text-xs text-slate-300 bg-slate-900 p-2 rounded border border-slate-800">
-              {insight.recommendation}
-            </div>
-            <div className="flex justify-between items-center text-xs mt-2">
-              <span className="text-slate-500">{insight.insight_type}</span>
-              <span className={`px-1.5 py-0.5 rounded-sm ${
-                insight.risk_level === 'CRITICAL' ? 'bg-red-500/20 text-red-400' :
-                insight.risk_level === 'HIGH' ? 'bg-orange-500/20 text-orange-400' :
-                insight.risk_level === 'MEDIUM' ? 'bg-yellow-500/20 text-yellow-400' :
-                'bg-green-500/20 text-green-400'
-              }`}>
-                {insight.risk_level} RISK
-              </span>
-            </div>
+          <div className={`${block} border-indigo-400/25`}>
+            <p className="text-xs">
+              <span className="font-semibold" style={{ color: SEVERITY_COLOR[insight.risk_level] }}>{humanize(insight.risk_level)} risk</span>
+              {insight.insight_type && <span className="ml-2 text-indigo-200">{humanize(insight.insight_type)}</span>}
+            </p>
+            <p className="mt-1 text-[15px] font-semibold text-slate-100">{insight.title}</p>
+            <p className="mt-1 text-sm text-slate-300 leading-relaxed">{insight.recommendation}</p>
           </div>
         ) : (
-          <div className="text-sm text-slate-500 text-center py-2">No AI insights generated yet.</div>
+          <p className="text-sm text-slate-500">No AI insights generated yet.</p>
         )}
-      </div>
+      </section>
 
-      {/* CAMERA INFO */}
       {!segmentLoading && segment?.camera_id && (
-        <div className="border border-slate-800 rounded-lg bg-slate-950 p-4">
-          <h3 className="text-sm font-semibold text-slate-300 mb-3 flex items-center gap-2">
-            <Video className="w-4 h-4 text-emerald-400" /> Linked Camera
-          </h3>
-          <div className="text-sm text-slate-300 flex items-center justify-between">
-            <span>Camera ID: {segment.camera_id.substring(0, 8)}...</span>
-            <span className="bg-emerald-500/10 text-emerald-400 px-2 py-0.5 rounded text-xs">Installed</span>
+        <section>
+          <SectionHeading>Linked camera</SectionHeading>
+          <div className={`${block} flex items-center gap-3 text-sm text-slate-300`}>
+            <Video className="w-4 h-4 text-slate-400" aria-hidden="true" />
+            <span className="font-medium text-slate-100">{camera?.name ?? 'Camera'}</span>
+            {camera?.location_name && <span className="text-slate-500 truncate">{camera.location_name}</span>}
           </div>
-        </div>
+        </section>
       )}
     </div>
   );

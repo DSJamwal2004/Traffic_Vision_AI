@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC, datetime
 from enum import Enum
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, Enum as SAEnum
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, Enum as SAEnum, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -39,10 +39,28 @@ class AlertStatus(str, Enum):
     DISMISSED = "DISMISSED"
 
 
+# Predicate of the partial unique index below (also used by migration 0012).
+ACTIVE_SYSTEM_CONGESTION_PREDICATE = (
+    "status = 'ACTIVE' AND alert_type = 'CONGESTION' AND created_by IS NULL AND deleted_at IS NULL"
+)
+
+
 class Alert(Base):
     """ORM model representing a traffic incident alert."""
 
     __tablename__ = "alerts"
+
+    # At most one ACTIVE system-generated CONGESTION alert per segment (AUDIT-010).
+    # Operator-created alerts (created_by set) are not constrained.
+    __table_args__ = (
+        Index(
+            "uq_alerts_active_system_congestion",
+            "segment_id",
+            unique=True,
+            postgresql_where=text(ACTIVE_SYSTEM_CONGESTION_PREDICATE),
+            sqlite_where=text(ACTIVE_SYSTEM_CONGESTION_PREDICATE),
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),

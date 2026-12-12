@@ -3,14 +3,14 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING
 
 from app.core.logging import get_logger
-from app.models.alert import AlertSeverity
+from app.models.alert import AlertSeverity, AlertStatus
 from app.models.prediction import PredictionStatus
 from app.models.segment import CongestionLevel
 from app.repositories.alert_repository import AlertRepository
 from app.repositories.prediction_repository import PredictionRepository
 from app.repositories.reading_repository import ReadingRepository
 from app.repositories.route_repository import RouteRepository
-from app.schemas.analytics import TrendDirection
+from app.schemas.analytics import HourlyTrend, TrendDirection
 from app.schemas.insight import InsightType, RiskLevel, TrafficInsightRead
 from app.services.analytics_service import AnalyticsService
 from app.services.route_service import RouteService
@@ -33,6 +33,23 @@ _CONGESTION_RANK = {
     CongestionLevel.HEAVY: 3,
     CongestionLevel.STANDSTILL: 4,
 }
+
+def select_latest_trend(hourly_trends: list[HourlyTrend], reference_hour: int) -> HourlyTrend | None:
+    """
+    Return the trend for the most recent hour-of-day (UTC) that has current
+    data, searching backwards from `reference_hour` and wrapping past midnight.
+
+    Trends are produced per UTC hour-of-day (0-23) by AnalyticsService, so the
+    list position is NOT chronological; index 0 is always 00:00 UTC (AUDIT-012).
+    Returns None when no hour has current data.
+    """
+    by_hour = {t.hour_of_day: t for t in hourly_trends}
+    for offset in range(24):
+        trend = by_hour.get((reference_hour - offset) % 24)
+        if trend is not None and trend.current_avg_vehicle_count > 0:
+            return trend
+    return None
+
 
 class InsightService:
     def __init__(
@@ -80,16 +97,24 @@ class InsightService:
         trend_direction = TrendDirection.STABLE
         try:
             trends = await self._analytics_service.get_segment_trends(segment_id)
-            if trends.hourly_trends:
-                # Use the most recent hourly trend
-                latest_trend = trends.hourly_trends[0]
+            latest_trend = select_latest_trend(trends.hourly_trends, now.hour)
+            if latest_trend is not None:
                 trend_direction = latest_trend.trend_direction
-                evidence.append(f"Traffic trend over the last hour is {trend_direction.value}.")
+                when = (
+                    "the current hour"
+                    if latest_trend.hour_of_day == now.hour
+                    else "the most recent hour with data"
+                )
+                evidence.append(
+                    f"Traffic trend for {when} ({latest_trend.hour_of_day:02d}:00 UTC, "
+                    f"last 7 days vs prior 7 days) is {trend_direction.value}."
+                )
         except SegmentNotFoundError:
             pass
-            
+
         # 3. Active Alerts
-        active_alerts = await self._alert_repo.get_all(segment_id=segment_id)
+        # Only ACTIVE alerts count; resolved/dismissed ones must not be reported as current.
+        active_alerts = await self._alert_repo.get_all(segment_id=segment_id, status=AlertStatus.ACTIVE)
         critical_alerts = [a for a in active_alerts if a.severity == AlertSeverity.CRITICAL]
         high_alerts = [a for a in active_alerts if a.severity == AlertSeverity.HIGH]
         if critical_alerts:

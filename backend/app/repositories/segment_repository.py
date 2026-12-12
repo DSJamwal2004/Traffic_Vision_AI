@@ -108,6 +108,36 @@ class SegmentRepository:
         logger.info("TrafficSegment updated | id=%s", segment.id)
         return segment
 
+    async def recalculate_route_distances(self, segment_id: uuid.UUID) -> int:
+        """
+        Re-total every route that contains this segment (sum of member lengths,
+        matching RouteService). Called when a segment's length changes; otherwise
+        route distances keep the old length. Returns the number of routes updated.
+        """
+        from app.models.route import Route, RouteSegment  # noqa: PLC0415 - avoid import cycle
+
+        route_ids = select(RouteSegment.route_id).where(RouteSegment.segment_id == segment_id)
+        totals = (
+            await self._db.execute(
+                select(RouteSegment.route_id, func.sum(TrafficSegment.length_km))
+                .join(TrafficSegment, TrafficSegment.id == RouteSegment.segment_id)
+                .where(RouteSegment.route_id.in_(route_ids))
+                .group_by(RouteSegment.route_id)
+            )
+        ).all()
+        now = datetime.now(UTC)
+        updated = 0
+        for route_id, total in totals:
+            route = await self._db.get(Route, route_id)
+            new_total = round(float(total or 0), 3)
+            if route is not None and route.deleted_at is None and new_total > 0 and route.total_distance_km != new_total:
+                route.total_distance_km = new_total
+                route.updated_at = now
+                updated += 1
+        if updated:
+            await self._db.flush()
+        return updated
+
     async def soft_delete(self, segment: TrafficSegment) -> None:
         now = datetime.now(UTC)
         segment.deleted_at = now

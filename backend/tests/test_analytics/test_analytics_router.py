@@ -7,18 +7,31 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from httpx import AsyncClient
 
+from tests.conftest import IS_SQLITE, login_user, make_auth_headers
+
 pytestmark = pytest.mark.asyncio
 
 
-async def test_get_summary(client: AsyncClient) -> None:
-    # Public route, no token needed
-    response = await client.get("/api/v1/analytics/summary")
+@pytest.fixture
+async def admin_token(client: AsyncClient, admin_user) -> str:
+    """Used by the PostgreSQL-only tests below (they previously referenced a missing fixture)."""
+    return await login_user(client, "admin@example.com", "AdminPass1")
+
+
+async def _public_headers(client: AsyncClient) -> dict[str, str]:
+    # Analytics read endpoints require authentication (AUDIT-004); any role may read.
+    token = await login_user(client, "testuser@example.com", "TestPass1")
+    return make_auth_headers(token)
+
+
+async def test_get_summary(client: AsyncClient, public_user) -> None:
+    response = await client.get("/api/v1/analytics/summary", headers=await _public_headers(client))
     assert response.status_code == 200
     data = response.json()
     assert "total_segments" in data
 
 
-async def test_get_congestion_heatmap(client: AsyncClient, test_db) -> None:
+async def test_get_congestion_heatmap(client: AsyncClient, test_db, public_user) -> None:
     # 1. Create a segment
     from app.models.segment import TrafficSegment
     from app.models.reading import TrafficReading, CongestionLevel
@@ -52,7 +65,9 @@ async def test_get_congestion_heatmap(client: AsyncClient, test_db) -> None:
     await test_db.commit()
 
     # 3. Hit the endpoint
-    response = await client.get("/api/v1/analytics/congestion-heatmap")
+    response = await client.get(
+        "/api/v1/analytics/congestion-heatmap", headers=await _public_headers(client)
+    )
     assert response.status_code == 200
     data = response.json()
     assert isinstance(data, list)
@@ -72,16 +87,19 @@ async def test_get_congestion_heatmap(client: AsyncClient, test_db) -> None:
     assert heatmap_item["congestion_level"] == "MODERATE"
 
 
-@pytest.mark.skip(reason="date_trunc not supported in SQLite test db")
-async def test_get_peak_hours(client: AsyncClient) -> None:
-    response = await client.get("/api/v1/analytics/peak-hours")
+@pytest.mark.skipif(IS_SQLITE, reason="date_trunc is PostgreSQL-only; runs when TEST_DATABASE_URL is PostgreSQL (AUDIT-017)")
+async def test_get_peak_hours(client: AsyncClient, public_user) -> None:
+    # Analytics require authentication since AUDIT-004 (Phase 0).
+    response = await client.get("/api/v1/analytics/peak-hours", headers=await _public_headers(client))
     assert response.status_code == 200
     assert isinstance(response.json(), list)
 
 
-async def test_get_segment_history(client: AsyncClient) -> None:
+async def test_get_segment_history(client: AsyncClient, public_user) -> None:
     segment_id = str(uuid.uuid4())
-    response = await client.get(f"/api/v1/analytics/segments/{segment_id}/history")
+    response = await client.get(
+        f"/api/v1/analytics/segments/{segment_id}/history", headers=await _public_headers(client)
+    )
     # Should be 404 since segment doesn't exist
     assert response.status_code == 404
 
@@ -93,7 +111,7 @@ async def test_get_segment_trends_unauthorized(client: AsyncClient) -> None:
     assert response.status_code == 403
 
 
-@pytest.mark.skip(reason="date_trunc not supported in SQLite test db")
+@pytest.mark.skipif(IS_SQLITE, reason="date_trunc is PostgreSQL-only; runs when TEST_DATABASE_URL is PostgreSQL (AUDIT-017)")
 async def test_get_segment_trends(client: AsyncClient, admin_token: str) -> None:
     segment_id = str(uuid.uuid4())
     response = await client.get(
@@ -103,28 +121,30 @@ async def test_get_segment_trends(client: AsyncClient, admin_token: str) -> None
     assert response.status_code == 404
 
 
-@pytest.mark.skip(reason="date_trunc not supported in SQLite test db")
+@pytest.mark.skipif(IS_SQLITE, reason="date_trunc is PostgreSQL-only; runs when TEST_DATABASE_URL is PostgreSQL (AUDIT-017)")
 async def test_get_full_report(client: AsyncClient, admin_token: str) -> None:
     now = datetime.now(UTC)
     from_dt = (now - timedelta(days=1)).isoformat()
     to_dt = now.isoformat()
 
     response = await client.get(
-        f"/api/v1/analytics/reports?from_dt={from_dt}&to_dt={to_dt}",
+        "/api/v1/analytics/reports",
+        params={"from_dt": from_dt, "to_dt": to_dt},  # URL-encoded: "+00:00" must not become a space
         headers={"Authorization": f"Bearer {admin_token}"},
     )
     assert response.status_code == 200
     assert "active_segment_count" in response.json()
 
 
-@pytest.mark.skip(reason="date_trunc not supported in SQLite test db")
+@pytest.mark.skipif(IS_SQLITE, reason="date_trunc is PostgreSQL-only; runs when TEST_DATABASE_URL is PostgreSQL (AUDIT-017)")
 async def test_get_full_report_invalid_dates(client: AsyncClient, admin_token: str) -> None:
     now = datetime.now(UTC)
     from_dt = now.isoformat()
     to_dt = (now - timedelta(days=1)).isoformat()
 
     response = await client.get(
-        f"/api/v1/analytics/reports?from_dt={from_dt}&to_dt={to_dt}",
+        "/api/v1/analytics/reports",
+        params={"from_dt": from_dt, "to_dt": to_dt},  # URL-encoded: "+00:00" must not become a space
         headers={"Authorization": f"Bearer {admin_token}"},
     )
     # Invalid date range

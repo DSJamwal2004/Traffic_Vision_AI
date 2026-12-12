@@ -14,7 +14,7 @@ export function ErrorState({ message = 'An error occurred while loading data.', 
       {onRetry && (
         <button
           onClick={onRetry}
-          className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 rounded-md transition-colors"
+          className="btn btn-sm btn-secondary"
         >
           <RefreshCw className="w-4 h-4" />
           Retry

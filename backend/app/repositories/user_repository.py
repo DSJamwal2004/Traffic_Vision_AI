@@ -16,8 +16,9 @@ Why a repository?
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm.attributes import set_committed_value
 
 from app.core.logging import get_logger
 from app.models.user import User, UserRole
@@ -50,10 +51,39 @@ class UserRepository:
         )
         return result.scalar_one_or_none()
 
-    async def get_all(self, *, skip: int = 0, limit: int = 100) -> Sequence[User]:
-        """Return a paginated list of all users. Reserved for Admin use."""
-        result = await self._db.execute(select(User).offset(skip).limit(limit))
+    async def get_all(
+        self,
+        *,
+        skip: int = 0,
+        limit: int = 100,
+        role: UserRole | None = None,
+        is_active: bool | None = None,
+    ) -> Sequence[User]:
+        """Return a paginated, deterministically ordered list of users. Reserved for Admin use."""
+        stmt = select(User)
+        if role is not None:
+            stmt = stmt.where(User.role == role)
+        if is_active is not None:
+            stmt = stmt.where(User.is_active == is_active)
+        stmt = stmt.order_by(User.created_at.asc(), User.id.asc()).offset(skip).limit(limit)
+        result = await self._db.execute(stmt)
         return result.scalars().all()
+
+    async def lock_active_admin_ids(self) -> list[uuid.UUID]:
+        """
+        Return the ids of all active ADMIN users, locking those rows.
+
+        On PostgreSQL this issues SELECT ... FOR UPDATE so that two concurrent
+        demotions/deactivations cannot both observe "another admin exists" and
+        leave the system without an administrator. (SQLite ignores FOR UPDATE.)
+        """
+        result = await self._db.execute(
+            select(User.id)
+            .where(User.role == UserRole.ADMIN, User.is_active == True)  # noqa: E712
+            .order_by(User.id)
+            .with_for_update()
+        )
+        return list(result.scalars().all())
         
     async def get_by_roles(self, roles: list[UserRole]) -> Sequence[User]:
         """Return all active users matching the given roles."""
@@ -97,6 +127,23 @@ class UserRepository:
         await self._db.refresh(user)  # Reload from DB to get all defaults
         logger.info("User created | id=%s | email=%s | role=%s", user.id, user.email, user.role)
         return user
+
+    async def increment_token_version(self, user: User) -> int:
+        """
+        Revoke all of the user's tokens (AUDIT-016) with an atomic SQL increment,
+        so concurrent revocations (password change + deactivation) can never
+        collapse into a single bump.
+        """
+        result = await self._db.execute(
+            update(User)
+            .where(User.id == user.id)
+            .values(token_version=User.token_version + 1)
+            .returning(User.token_version)
+            .execution_options(synchronize_session=False)
+        )
+        new_version = result.scalar_one()
+        set_committed_value(user, "token_version", new_version)
+        return new_version
 
     async def update(self, user: User, **fields: object) -> User:
         """

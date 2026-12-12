@@ -7,7 +7,7 @@ Design decisions:
   - Uses lifespan context manager (modern FastAPI pattern, replaces on_event).
   - All routers registered under /api/v1 prefix.
   - Exception handlers and middleware registered centrally.
-  - The health endpoint lives here (not in a router) to keep it dependency-free.
+  - Health endpoints live in app/routers/health.py.
 
 Extension point for Backend Developer #2:
     Register your routers in `app/routers/__init__.py`.
@@ -18,7 +18,6 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 
 import asyncio
-import traceback
 
 from fastapi import FastAPI
 from fastapi.openapi.utils import get_openapi
@@ -29,8 +28,8 @@ from app.core.logging import get_logger, setup_logging
 from app.core.middleware import register_middleware
 from app.core.database import AsyncSessionLocal
 
-from app.services.traffic_provider import SimulatedTrafficProvider
-from app.services.ingestion_service import TrafficIngestionService
+from app.services.ingestion_runner import IngestionRunner, stop_runner_task
+from app.services.provider_factory import provider_factory_from_settings
 
 # Import all models so SQLAlchemy metadata is populated for Alembic
 import app.models  # noqa: F401
@@ -40,37 +39,15 @@ logger = get_logger(__name__)
 _ingestion_task: asyncio.Task | None = None
 _ingestion_cancel_event = asyncio.Event()
 
-async def run_ingestion_loop() -> None:
-    """Background task to continually ingest simulated traffic."""
-    logger.info("Traffic ingestion loop starting...")
-    provider = None
-    
-    while not _ingestion_cancel_event.is_set():
-        try:
-            async with AsyncSessionLocal() as session:
-                if not provider:
-                    provider = SimulatedTrafficProvider(session)
-                
-                ingestion_service = TrafficIngestionService(session)
-                await ingestion_service.ingest_traffic_tick(provider)
-                # logger.debug("Traffic tick completed")
-                
-        except asyncio.CancelledError:
-            break
-        except Exception as exc:
-            logger.error("Error in traffic ingestion loop: %s", exc)
-            logger.error(traceback.format_exc())
-            
-        # Wait before next tick, check for cancellation
-        try:
-            await asyncio.wait_for(
-                _ingestion_cancel_event.wait(), 
-                timeout=settings.traffic_simulation_interval_seconds
-            )
-        except asyncio.TimeoutError:
-            pass # normal timeout -> loop again
-            
-    logger.info("Traffic ingestion loop stopped.")
+
+def build_ingestion_runner() -> IngestionRunner:
+    """Lease-guarded simulation runner shared by web workers and the dedicated worker."""
+    return IngestionRunner(
+        AsyncSessionLocal,
+        interval_seconds=settings.traffic_simulation_interval_seconds,
+        lease_ttl_seconds=settings.ingestion_lease_ttl_seconds,
+        provider_factory=provider_factory_from_settings(),
+    )
 
 
 @asynccontextmanager
@@ -87,33 +64,45 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
     # ── Startup ──────────────────────────────────────────────────────────────
     setup_logging()
     logger.info(
-        "Starting %s v%s | env=%s | debug=%s",
+        "Starting %s v%s | env=%s | debug=%s | api_docs=%s",
         settings.app_name,
         settings.app_version,
         settings.app_env,
         settings.debug,
+        settings.docs_enabled,
     )
     # ── Preload ML Models ───────────────────────────────────────────────────
     try:
         from app.ml.model_registry import ModelRegistry
         registry = ModelRegistry.get_instance()
-        logger.info("ML Models preloaded successfully: %d models active.", len(registry.speed_models) + len(registry.volume_models) + 1)
+        logger.info(
+            "ML models preloaded: %d speed/volume models active.",
+            len(registry.speed_models) + len(registry.volume_models),
+        )
     except Exception as exc:
-        logger.warning("ML Model preloading encountered an issue during startup: %s", exc)
+        if settings.ml_models_are_required:
+            # AUDIT-030: fail fast instead of serving 500s on every forecast.
+            logger.critical("ML models failed to load and are required: %s", exc)
+            raise
+        logger.warning("ML model preloading failed (forecasts unavailable): %s", exc)
 
     global _ingestion_task
-    if settings.traffic_ingestion_enabled:
+    if settings.traffic_ingestion_enabled and settings.traffic_ingestion_embedded:
+        # Every web worker may start a runner; the database lease guarantees that
+        # only one of them (cluster-wide) actually ingests (AUDIT-009).
         _ingestion_cancel_event.clear()
-        _ingestion_task = asyncio.create_task(run_ingestion_loop())
-        logger.info("Traffic ingestion enabled and background task started.")
+        _ingestion_task = asyncio.create_task(build_ingestion_runner().run(_ingestion_cancel_event))
+        logger.info("Traffic ingestion enabled (embedded, lease-guarded runner started).")
+    elif settings.traffic_ingestion_enabled:
+        logger.info("Traffic ingestion enabled but not embedded; expecting a dedicated ingestion worker.")
 
     yield
 
     # ── Shutdown ─────────────────────────────────────────────────────────────
     logger.info("Shutting down %s", settings.app_name)
     if _ingestion_task:
-        _ingestion_cancel_event.set()
-        await _ingestion_task
+        await stop_runner_task(_ingestion_task, _ingestion_cancel_event)
+        _ingestion_task = None
 
 
 def create_application() -> FastAPI:
@@ -131,17 +120,20 @@ def create_application() -> FastAPI:
         version=settings.app_version,
         description=(
             "TrafficVision AI — Backend API\n\n"
-            "This API provides authentication and user management for the "
-            "TrafficVision AI smart traffic prediction and congestion management system.\n\n"
+            "API for the TrafficVision AI smart traffic prediction and congestion management "
+            "system: traffic segments, readings, alerts, incidents, notifications, forecasts, "
+            "routes, analytics, and authentication/user management.\n\n"
             "## Authentication\n\n"
             "Use `POST /api/v1/auth/register` to create an account, "
             "then `POST /api/v1/auth/login` to receive a Bearer JWT. "
             "Include it as `Authorization: Bearer <token>` on protected endpoints.\n\n"
             "Click the **Authorize** button 🔒 above to enter your token."
         ),
-        openapi_url=f"{settings.api_v1_prefix}/openapi.json",
-        docs_url="/docs",
-        redoc_url="/redoc",
+        # Interactive docs and the schema are disabled in production unless
+        # API_DOCS_ENABLED=true is set explicitly (AUDIT-015).
+        openapi_url=f"{settings.api_v1_prefix}/openapi.json" if settings.docs_enabled else None,
+        docs_url="/docs" if settings.docs_enabled else None,
+        redoc_url="/redoc" if settings.docs_enabled else None,
         lifespan=lifespan,
         contact={
             "name": "TrafficVision AI Backend Team",

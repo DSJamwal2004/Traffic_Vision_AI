@@ -65,7 +65,7 @@ async def test_update_me_password(client: AsyncClient, public_user: User) -> Non
     update_resp = await client.put(
         "/api/v1/users/me",
         headers=make_auth_headers(token),
-        json={"password": "NewValidPass1"},
+        json={"password": "NewValidPass1", "current_password": "TestPass1"},  # required since AUDIT-016
     )
     assert update_resp.status_code == 200
 

@@ -37,7 +37,9 @@ async def test_ai_report_candidate_selection_priority(monkeypatch):
     for sid in high_ids:
         alerts.append(Alert(id=uuid.uuid4(), segment_id=sid, severity=AlertSeverity.HIGH, status=AlertStatus.ACTIVE))
         
-    mock_alert_repo.get_all.return_value = alerts
+    # AUDIT-018: the AI report reads all active HIGH/CRITICAL alerts via an
+    # unpaginated repository query instead of get_all (limit=100).
+    mock_alert_repo.get_active_segment_severities.return_value = [(a.segment_id, a.severity) for a in alerts]
     
     readings = []
     class DummyReading:

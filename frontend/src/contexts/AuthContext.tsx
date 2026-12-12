@@ -22,6 +22,10 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
   const [authInitialized, setAuthInitialized] = useState(false);
+  // Mirrors whether a token is stored, as React state: clearing the token and
+  // the query cache alone does not re-render, which left the app looking signed
+  // in (and polling without credentials) after the session expired.
+  const [hasSession, setHasSession] = useState(() => authStorage.hasToken());
 
   const {
     data: user,
@@ -30,7 +34,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   } = useQuery({
     queryKey: ['user', 'me'],
     queryFn: () => userApi.getMe(),
-    enabled: authStorage.hasToken(),
+    enabled: hasSession,
     retry: false, // Do not retry on failure (e.g. 401)
     staleTime: 5 * 60 * 1000, // 5 minutes
   });
@@ -51,6 +55,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       queryClient.clear();
       // Ensure we are marked as initialized so we don't get stuck in a loading state
       setAuthInitialized(true);
+      setHasSession(false);
     });
     return unsubscribe;
   }, [queryClient]);
@@ -59,6 +64,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     mutationFn: authApi.login,
     onSuccess: (data) => {
       authStorage.setToken(data.access_token);
+      setHasSession(true);
       queryClient.invalidateQueries({ queryKey: ['user', 'me'] });
     },
   });
@@ -73,6 +79,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     mutationFn: authApi.logout,
     onSettled: () => {
       authStorage.removeToken();
+      setHasSession(false);
       queryClient.clear(); // Clear all queries on logout for safety
     },
   });
@@ -93,19 +100,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } catch (e) {
       // Even if API call fails (e.g., token already invalid), clear local session safely
       authStorage.removeToken();
+      setHasSession(false);
       queryClient.clear();
     }
   };
 
   // If the query is disabled because there is no token, isUserLoading is true in v5 if it's pending.
   // We must ensure that if we don't have a token, we are NOT loading.
-  const isCurrentlyLoading = authStorage.hasToken() ? isUserLoading : false;
+  const isCurrentlyLoading = hasSession ? isUserLoading : false;
   const isLoading = isCurrentlyLoading || !authInitialized;
-  const isAuthenticated = !!user;
-  const role = user?.role || null;
+  const isAuthenticated = hasSession && !!user;
+  const role = isAuthenticated ? user?.role || null : null;
 
   return (
-    <AuthContext.Provider value={{ user: user || null, role, isAuthenticated, isLoading, login, register, logout }}>
+    <AuthContext.Provider value={{ user: isAuthenticated ? user || null : null, role, isAuthenticated, isLoading, login, register, logout }}>
       {children}
     </AuthContext.Provider>
   );

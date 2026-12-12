@@ -12,31 +12,33 @@ export function PredictionControlBar({ selectedSegmentId, onSegmentSelect, selec
 
   return (
     <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-      <div className="flex-1 max-w-md flex flex-col gap-1">
-        <label className="text-xs font-semibold text-slate-400">Target Segment</label>
-        <select
-          className="bg-slate-900 border border-slate-700 text-slate-200 text-sm rounded-lg focus:ring-blue-500 focus:border-blue-500 block w-full p-2.5"
+      <div className="flex-1 max-w-md">
+        <label htmlFor="predictioncontrolbar-target-segment" className="field-label">Segment</label>
+        <select id="predictioncontrolbar-target-segment"
+          className="field"
           value={selectedSegmentId || ''}
           onChange={(e) => onSegmentSelect(e.target.value || null)}
         >
-          <option value="">-- Select a segment --</option>
+          <option value="">Choose a segment</option>
           {segments?.map((seg) => (
             <option key={seg.id} value={seg.id}>{seg.name}</option>
           ))}
         </select>
       </div>
 
-      <div className="flex flex-col gap-1">
-        <label className="text-xs font-semibold text-slate-400 text-right">Forecast Horizon</label>
-        <div className="flex bg-slate-900 rounded-lg border border-slate-700 p-1">
+      <div>
+        <span id="predictioncontrolbar-horizon" className="field-label">Look ahead</span>
+        <div role="group" aria-labelledby="predictioncontrolbar-horizon" className="flex gap-1 rounded-md border border-slate-700 bg-slate-950 p-1">
           {[15, 30, 60].map((horizon) => (
             <button
               key={horizon}
+              type="button"
+              aria-pressed={selectedHorizon === horizon}
               onClick={() => onHorizonSelect(horizon)}
-              className={`px-4 py-1.5 text-sm font-medium rounded-md transition-colors ${
-                selectedHorizon === horizon 
-                  ? 'bg-blue-600 text-white shadow' 
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800'
+              className={`h-8 px-4 text-sm font-medium rounded transition-colors duration-150 ${
+                selectedHorizon === horizon
+                  ? 'bg-blue-600 text-white'
+                  : 'text-slate-400 hover:text-slate-100 hover:bg-slate-800'
               }`}
             >
               {horizon} min

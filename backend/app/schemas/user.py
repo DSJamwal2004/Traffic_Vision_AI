@@ -11,8 +11,9 @@ Separation of concerns:
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, EmailStr, Field, field_validator
+from pydantic import BaseModel, EmailStr, Field, field_validator, model_validator
 
+from app.core.security import password_byte_length_error
 from app.models.user import UserRole
 
 
@@ -74,7 +75,7 @@ class UserUpdate(BaseModel):
         min_length=8,
         max_length=128,
         examples=["NewStr0ng!Pass"],
-        description="New password. Must be 8–128 characters.",
+        description="New password: 8–128 characters and at most 72 bytes UTF-8. Requires current_password.",
     )
 
     @field_validator("password")
@@ -86,16 +87,57 @@ class UserUpdate(BaseModel):
         has_digit = any(c.isdigit() for c in v)
         if not (has_letter and has_digit):
             raise ValueError("Password must contain at least one letter and one digit.")
+        byte_error = password_byte_length_error(v)
+        if byte_error:
+            raise ValueError(byte_error)
         return v
+
+    current_password: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=128,
+        description="Required when `password` is set; verified before the change (AUDIT-016).",
+    )
 
     @field_validator("full_name")
     @classmethod
     def strip_name(cls, v: str | None) -> str | None:
         return v.strip() if v else v
 
+    @model_validator(mode="after")
+    def require_current_password_for_password_change(self) -> "UserUpdate":
+        if self.password is not None and not self.current_password:
+            raise ValueError("current_password is required to change the password.")
+        return self
+
     model_config = {
         "json_schema_extra": {"example": {
             "full_name": "Jane Smith",
             "password": "NewStr0ng1Pass",
+            "current_password": "OldStr0ng1Pass",
         }},
+    }
+
+
+# ─── Admin user management (AUDIT-002) ───────────────────────────────────────
+
+class UserRoleUpdate(BaseModel):
+    """Request body for PATCH /api/v1/users/{user_id}/role (ADMIN only)."""
+
+    role: UserRole = Field(..., description="New RBAC role for the user.")
+
+    model_config = {
+        "extra": "forbid",
+        "json_schema_extra": {"example": {"role": "TRAFFIC_CONTROLLER"}},
+    }
+
+
+class UserStatusUpdate(BaseModel):
+    """Request body for PATCH /api/v1/users/{user_id}/status (ADMIN only)."""
+
+    is_active: bool = Field(..., description="False deactivates the account; True reactivates it.")
+
+    model_config = {
+        "extra": "forbid",
+        "json_schema_extra": {"example": {"is_active": False}},
     }

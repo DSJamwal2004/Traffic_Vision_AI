@@ -6,10 +6,12 @@ import { Activity, Car, Clock, Navigation } from 'lucide-react';
 interface CurrentTrafficPanelProps {
   segmentId: string | null;
   heatmapData: HeatmapItemRead[] | undefined;
+  /** The segment was chosen by default (busiest right now), not by the user. */
+  autoSelected?: boolean;
   segmentsData: SegmentRead[] | undefined;
 }
 
-export function CurrentTrafficPanel({ segmentId, heatmapData, segmentsData }: CurrentTrafficPanelProps) {
+export function CurrentTrafficPanel({ segmentId, heatmapData, segmentsData, autoSelected = false }: CurrentTrafficPanelProps) {
   if (!segmentId) {
     return (
       <Card className="h-full flex items-center justify-center text-slate-400 p-6 text-center">
@@ -57,13 +59,16 @@ export function CurrentTrafficPanel({ segmentId, heatmapData, segmentsData }: Cu
           <p className="text-lg font-medium text-slate-200">
             {segmentMeta ? segmentMeta.name : 'Unknown Segment'}
           </p>
+          {autoSelected && (
+            <p className="mt-1 text-xs text-slate-500">Busiest segment right now. Select another on the map.</p>
+          )}
         </div>
         
         <div className="grid grid-cols-2 gap-4">
           <div className="bg-slate-800/50 p-3 rounded-lg border border-slate-700/50">
             <div className="flex items-center gap-2 text-slate-400 mb-1">
               <Activity className="w-4 h-4" />
-              <span className="text-xs font-medium uppercase tracking-wider">Avg Speed</span>
+              <span className="text-xs font-medium">Avg Speed</span>
             </div>
             <p className="text-2xl font-bold text-slate-100">
               {trafficData.average_speed_kmh.toFixed(1)} <span className="text-sm font-normal text-slate-400">km/h</span>
@@ -73,7 +78,7 @@ export function CurrentTrafficPanel({ segmentId, heatmapData, segmentsData }: Cu
           <div className="bg-slate-800/50 p-3 rounded-lg border border-slate-700/50">
             <div className="flex items-center gap-2 text-slate-400 mb-1">
               <Car className="w-4 h-4" />
-              <span className="text-xs font-medium uppercase tracking-wider">Vehicle Count</span>
+              <span className="text-xs font-medium">Vehicle Count</span>
             </div>
             <p className="text-2xl font-bold text-slate-100">
               {trafficData.vehicle_count}

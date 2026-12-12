@@ -76,6 +76,11 @@ class SegmentRead(BaseModel):
     
     length_km: float
     speed_limit_kmh: int
+    # Measured by a live traffic provider; congestion is judged against it when set.
+    free_flow_speed_kmh: float | None = None
+    # Point on the road where live traffic is sampled (scripts/calibrate_probe_points.py).
+    probe_latitude: float | None = None
+    probe_longitude: float | None = None
     
     camera_id: uuid.UUID | None
     status: SegmentStatus

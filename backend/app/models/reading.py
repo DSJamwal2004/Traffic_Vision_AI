@@ -45,4 +45,7 @@ class TrafficReading(Base):
         Index("ix_traffic_readings_segment_id", "segment_id"),
         Index("ix_traffic_readings_recorded_at", "recorded_at"),
         Index("ix_traffic_readings_segment_recorded", "segment_id", "recorded_at"),
+        # AUDIT-025: one reading per segment per instant (migration 0016 creates it
+        # only when no duplicates exist yet; the service also rejects duplicates).
+        Index("uq_traffic_readings_segment_recorded_at", "segment_id", "recorded_at", unique=True),
     )

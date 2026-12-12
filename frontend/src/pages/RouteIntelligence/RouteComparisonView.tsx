@@ -1,132 +1,115 @@
 import { useRouteComparison } from '../../api/queries';
 import { Spinner } from '../../components/ui/Spinner';
-import { Trophy, AlertTriangle, ArrowRight, Info } from 'lucide-react';
+import { Button } from '../../components/ui/primitives';
+import { CONGESTION_COLOR, CONGESTION_LABEL } from '../../components/ui/congestion';
+import type { CongestionLevel } from '../../api/models';
+import { AlertTriangle, ArrowRight } from 'lucide-react';
 
 interface Props {
   routeIds: string[];
   onSelectRecommended: (id: string) => void;
 }
 
+/** Matches the backend bound on GET /routes/compare (AUDIT-022). */
+export const MAX_COMPARE_ROUTES = 10;
+
+const formatMinutes = (mins: number) => {
+  if (mins < 60) return `${Math.round(mins)} min`;
+  const h = Math.floor(mins / 60);
+  const m = Math.round(mins % 60);
+  return `${h}h ${m}m`;
+};
+
+const panel = 'rounded-md border border-slate-700 bg-slate-900/95 backdrop-blur-md shadow-2xl';
+
 export function RouteComparisonView({ routeIds, onSelectRecommended }: Props) {
-  const { data: comparison, isLoading, isError } = useRouteComparison(routeIds);
+  const compared = routeIds.slice(0, MAX_COMPARE_ROUTES);
+  const truncated = routeIds.length > MAX_COMPARE_ROUTES;
+  const { data: comparison, isLoading, isError } = useRouteComparison(compared);
 
   if (routeIds.length < 2) {
-    return (
-      <div className="bg-slate-900/90 backdrop-blur-md border border-slate-700 rounded-xl p-4 shadow-xl text-center text-sm text-slate-400">
-        Select at least 2 routes to compare.
-      </div>
-    );
+    return <div className={`${panel} p-4 text-center text-sm text-slate-300`}>Select at least 2 routes to compare.</div>;
   }
 
   if (isLoading) {
     return (
-      <div className="bg-slate-900/90 backdrop-blur-md border border-slate-700 rounded-xl p-8 shadow-xl flex flex-col items-center gap-4">
-        <Spinner size={32} />
-        <span className="text-sm font-medium text-slate-400">Comparing routes...</span>
+      <div className={`${panel} p-6 flex items-center justify-center gap-3`}>
+        <Spinner size={22} />
+        <span className="text-sm text-slate-300">Comparing routes…</span>
       </div>
     );
   }
 
   if (isError || !comparison) {
     return (
-      <div className="bg-slate-900/90 backdrop-blur-md border border-red-900/50 text-red-400 rounded-xl p-4 shadow-xl flex gap-2 items-center text-sm">
-        <AlertTriangle className="w-4 h-4" /> Failed to perform route comparison.
+      <div role="alert" className={`${panel} p-4 flex gap-2 items-center text-sm text-red-300`}>
+        <AlertTriangle className="w-4 h-4" aria-hidden="true" /> The routes could not be compared.
       </div>
     );
   }
 
-  const getCongestionColor = (level: string | null) => {
-    switch (level) {
-      case 'FREE_FLOW':
-      case 'LIGHT': return 'text-green-400';
-      case 'MODERATE': return 'text-yellow-400';
-      case 'HEAVY': return 'text-orange-400';
-      case 'STANDSTILL': return 'text-red-400';
-      default: return 'text-slate-400';
-    }
-  };
-
-  const formatMinutes = (mins: number) => {
-    if (mins < 60) return `${Math.round(mins)} min`;
-    const h = Math.floor(mins / 60);
-    const m = Math.round(mins % 60);
-    return `${h}h ${m}m`;
-  };
-
-  // The recommended route from backend
-  const recommendedRoute = comparison.routes.find(r => r.route_id === comparison.recommended_route_id);
+  const recommendedRoute = comparison.routes.find((r) => r.route_id === comparison.recommended_route_id);
+  const slowest = Math.max(1, ...comparison.routes.map((r) => r.estimated_travel_minutes));
+  const ranked = [...comparison.routes].sort((a, b) => a.rank - b.rank);
 
   return (
-    <div className="bg-slate-900/95 backdrop-blur-xl border border-slate-700 rounded-xl shadow-2xl p-4 flex flex-col md:flex-row gap-4">
-      
-      {/* Recommendation Panel */}
-      <div className="md:w-1/3 bg-blue-900/20 border border-blue-500/30 rounded-lg p-4 flex flex-col">
-        <h3 className="text-xs font-semibold text-blue-400 uppercase tracking-wider mb-2 flex items-center gap-1">
-          <Trophy className="w-4 h-4" /> Recommended Route
-        </h3>
-        
+    <div className={`${panel} p-4 grid gap-4 lg:grid-cols-[280px_1fr]`}>
+      <section className="rounded-md border border-blue-500/40 bg-blue-950/30 p-4 flex flex-col">
+        <h3 className="text-sm font-medium text-blue-200">Recommended Route</h3>
         {recommendedRoute ? (
           <>
-            <div className="text-lg font-bold text-slate-100 mb-1">{recommendedRoute.route_name}</div>
-            <div className="text-2xl font-black text-blue-400 mb-2">{formatMinutes(recommendedRoute.estimated_travel_minutes)}</div>
-            
-            <div className="text-sm text-slate-300 mt-2 bg-slate-950/50 p-3 rounded-md border border-slate-800/50 flex gap-2">
-              <Info className="w-4 h-4 text-slate-400 flex-none mt-0.5" />
-              <p className="leading-snug">{recommendedRoute.recommendation_reason}</p>
-            </div>
-            
-            <button 
-              onClick={() => onSelectRecommended(recommendedRoute.route_id)}
-              className="mt-4 w-full bg-blue-600 hover:bg-blue-500 text-white font-medium py-2 rounded text-sm transition-colors flex items-center justify-center gap-2"
-            >
-              Select Route <ArrowRight className="w-4 h-4" />
-            </button>
+            <p className="mt-1 font-display text-xl font-bold tracking-wide text-slate-50">{recommendedRoute.route_name}</p>
+            <p className="font-display text-4xl font-semibold leading-tight tabular-nums text-blue-200">
+              {formatMinutes(recommendedRoute.estimated_travel_minutes)}
+            </p>
+            <p className="mt-2 text-sm text-slate-300 leading-snug">{recommendedRoute.recommendation_reason}</p>
+            <Button variant="primary" className="mt-4 w-full" onClick={() => onSelectRecommended(recommendedRoute.route_id)}>
+              Select Route <ArrowRight className="w-4 h-4" aria-hidden="true" />
+            </Button>
           </>
         ) : (
-          <div className="text-sm text-slate-400">No recommendation available.</div>
+          <p className="mt-2 text-sm text-slate-400">No recommendation available.</p>
         )}
-      </div>
+      </section>
 
-      {/* Comparison Scrollable List (Cards for mobile, acts like a table on desktop) */}
-      <div className="md:w-2/3 flex overflow-x-auto pb-2 gap-3 snap-x">
-        {comparison.routes.map(r => {
-          const isRecommended = r.route_id === comparison.recommended_route_id;
-          return (
-            <div 
-              key={r.route_id} 
-              className={`snap-center flex-none w-64 p-4 rounded-lg border flex flex-col ${
-                isRecommended 
-                  ? 'bg-slate-800/80 border-blue-500/50 ring-1 ring-blue-500/30' 
-                  : 'bg-slate-950 border-slate-800'
-              }`}
-            >
-              <div className="flex justify-between items-start mb-2">
-                <h4 className="font-semibold text-slate-200 truncate pr-2">{r.route_name}</h4>
-                <span className="text-xs font-bold px-2 py-0.5 bg-slate-800 rounded-full text-slate-400">#{r.rank}</span>
-              </div>
-              
-              <div className="mt-2 space-y-3 flex-1">
-                <div>
-                  <div className="text-xs text-slate-500">Est. Time</div>
-                  <div className="font-bold text-slate-200">{formatMinutes(r.estimated_travel_minutes)}</div>
-                </div>
-                
-                <div>
-                  <div className="text-xs text-slate-500">Worst Congestion</div>
-                  <div className={`font-semibold ${getCongestionColor(r.worst_congestion_level)}`}>
-                    {r.worst_congestion_level ? r.worst_congestion_level.replace('_', ' ') : 'UNKNOWN'}
+      <section aria-label="Travel time by route">
+        {truncated && (
+          <p className="mb-2 text-xs text-amber-300">
+            Comparing the first {MAX_COMPARE_ROUTES} of {routeIds.length} routes (the comparison is limited to {MAX_COMPARE_ROUTES}).
+          </p>
+        )}
+        <ol className="space-y-3">
+          {ranked.map((r) => {
+            const isRecommended = r.route_id === comparison.recommended_route_id;
+            const worst = r.worst_congestion_level as CongestionLevel | null;
+            return (
+              <li key={r.route_id} className="grid grid-cols-[1.5rem_1fr] gap-x-2">
+                <span className="font-display text-lg font-semibold text-slate-500 tabular-nums">{r.rank}</span>
+                <div className="min-w-0">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <span className={`truncate text-sm font-semibold ${isRecommended ? 'text-blue-200' : 'text-slate-100'}`}>{r.route_name}</span>
+                    <span className="font-display text-lg font-semibold tabular-nums text-slate-100 shrink-0">{formatMinutes(r.estimated_travel_minutes)}</span>
                   </div>
+                  {/* Bar length is travel time relative to the slowest route. */}
+                  <div className="mt-1 h-2 rounded-full bg-slate-800 overflow-hidden" aria-hidden="true">
+                    <div
+                      className={`h-full rounded-full ${isRecommended ? 'bg-blue-400' : 'bg-slate-500'}`}
+                      style={{ width: `${(r.estimated_travel_minutes / slowest) * 100}%` }}
+                    />
+                  </div>
+                  <p className="mt-1 text-xs text-slate-400 flex flex-wrap gap-x-3">
+                    <span>{r.total_distance_km.toFixed(1)} km</span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: worst ? CONGESTION_COLOR[worst] : '#80888f' }} aria-hidden="true" />
+                      Worst: {worst ? CONGESTION_LABEL[worst] : 'No data'}
+                    </span>
+                  </p>
                 </div>
-                
-                <div>
-                  <div className="text-xs text-slate-500">Distance</div>
-                  <div className="text-sm text-slate-300">{r.total_distance_km.toFixed(1)} km</div>
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </div>
+              </li>
+            );
+          })}
+        </ol>
+      </section>
     </div>
   );
 }

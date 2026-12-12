@@ -3,7 +3,7 @@ app/core/security.py
 
 All cryptographic operations for the authentication system:
   - Password hashing (bcrypt via passlib)
-  - JWT creation and verification (python-jose)
+  - JWT creation and verification (PyJWT; replaced the unmaintained python-jose, AUDIT-015)
 
 This module is PURE — it has no FastAPI dependencies, no DB access,
 and no HTTP concerns. It can be unit-tested in complete isolation.
@@ -13,7 +13,9 @@ Extension policy: Do NOT add HTTP logic here. Do NOT import models.
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from jose import JWTError, jwt
+import jwt
+from jwt import ExpiredSignatureError as TokenExpired  # noqa: F401  (re-exported)
+from jwt import InvalidTokenError as JWTError  # noqa: F401  (stable name for callers)
 from passlib.context import CryptContext
 
 from app.core.config import settings
@@ -55,6 +57,36 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         True if the password matches, False otherwise.
     """
     return _pwd_context.verify(plain_password, hashed_password)
+
+
+# bcrypt only uses the first 72 bytes of a password. New passwords longer than
+# this are rejected at validation time instead of being silently truncated (AUDIT-016).
+BCRYPT_MAX_PASSWORD_BYTES = 72
+
+
+def password_byte_length_error(plain_password: str) -> str | None:
+    """Validation message if the password exceeds bcrypt's limit, else None."""
+    if len(plain_password.encode("utf-8")) > BCRYPT_MAX_PASSWORD_BYTES:
+        return (
+            f"Password must be at most {BCRYPT_MAX_PASSWORD_BYTES} bytes when UTF-8 encoded "
+            "(72 ASCII characters; fewer if it contains accented or non-Latin characters)."
+        )
+    return None
+
+
+_dummy_hash: str | None = None
+
+
+def verify_password_against_dummy(plain_password: str) -> None:
+    """
+    Spend the same hashing work as a real verification when the account does
+    not exist, so login timing does not reveal which emails are registered
+    (AUDIT-016). The hash is created lazily with the active hashing context.
+    """
+    global _dummy_hash
+    if _dummy_hash is None:
+        _dummy_hash = _pwd_context.hash("dummy-password-for-timing-equalisation-0")
+    _pwd_context.verify(plain_password[:BCRYPT_MAX_PASSWORD_BYTES], _dummy_hash)
 
 
 # ─── JWT ─────────────────────────────────────────────────────────────────────
@@ -120,7 +152,11 @@ def decode_access_token(token: str) -> dict[str, Any]:
     payload = jwt.decode(
         token,
         settings.jwt_secret_key,
-        algorithms=[settings.jwt_algorithm],
+        algorithms=[settings.jwt_algorithm],  # pinned: no algorithm confusion
+        # `exp` stays strict. PyJWT (unlike python-jose) also rejects an `iat` in
+        # the future, which clock skew between replicas can cause; that check is
+        # off, matching the previous behaviour.
+        options={"require": ["exp", "sub"], "verify_iat": False},
     )
     logger.debug("Token decoded | sub=%s", payload.get("sub"))
     return payload

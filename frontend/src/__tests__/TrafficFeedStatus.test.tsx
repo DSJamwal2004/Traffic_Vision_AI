@@ -44,6 +44,26 @@ describe('TrafficFeedStatus', () => {
     expect(screen.getByText('Updated 65s ago')).toBeInTheDocument();
   });
 
+  it('judges staleness against the real polling interval of a traffic API', () => {
+    const now = Date.now();
+    vi.setSystemTime(now);
+    const feed = { enabled: true, source: 'tomtom', interval_seconds: 300 };
+
+    // 4 minutes after a 5-minute poll is on schedule, not delayed.
+    render(<TrafficFeedStatus lastUpdated={new Date(now - 240_000).toISOString()} feed={feed} />);
+    expect(screen.getByText('Live traffic (TomTom)')).toBeInTheDocument();
+    expect(screen.getByText('Updated 4m ago')).toBeInTheDocument();
+  });
+
+  it('flags a traffic API feed after more than two missed polls', () => {
+    const now = Date.now();
+    vi.setSystemTime(now);
+    const feed = { enabled: true, source: 'tomtom', interval_seconds: 300 };
+
+    render(<TrafficFeedStatus lastUpdated={new Date(now - 800_000).toISOString()} feed={feed} />);
+    expect(screen.getByText('Traffic feed delayed')).toBeInTheDocument();
+  });
+
   it('updates the seconds counter over time', () => {
     const now = Date.now();
     vi.setSystemTime(now);

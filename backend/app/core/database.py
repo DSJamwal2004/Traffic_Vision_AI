@@ -48,7 +48,12 @@ class Base(DeclarativeBase):
 def _create_engine() -> AsyncEngine:
     """Create and return the async SQLAlchemy engine."""
     engine_kwargs: dict[str, object] = {
-        "echo": settings.debug,          # Log SQL in debug mode
+        # SQL echo logs statements AND bound parameters; it is forced off in
+        # production regardless of DEBUG (AUDIT-015).
+        "echo": settings.sql_echo_enabled,
+        # Never write bound parameters (password hashes, emails, tokens) to logs
+        # or exception messages, even when echo is on for local debugging.
+        "hide_parameters": True,
     }
     
     if "postgres" in settings.database_url:

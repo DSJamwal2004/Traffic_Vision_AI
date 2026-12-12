@@ -3,6 +3,8 @@ import { useReportIncident, useSegments } from '../../api/queries';
 import type { AlertType, AlertSeverity } from '../../api/models';
 import { X, AlertTriangle } from 'lucide-react';
 import { Spinner } from '../../components/ui/Spinner';
+import { errorMessage } from '../../api/errors';
+import { useModalDialog } from '../../hooks/useModalDialog';
 
 interface Props {
   isOpen: boolean;
@@ -19,6 +21,7 @@ export function ReportIncidentModal({ isOpen, onClose }: Props) {
   const [incidentType, setIncidentType] = useState<AlertType>('ACCIDENT');
   const [severity, setSeverity] = useState<AlertSeverity>('MEDIUM');
   const [error, setError] = useState<string | null>(null);
+  const dialogRef = useModalDialog<HTMLDivElement>(isOpen, onClose, !isPending);
 
   if (!isOpen) return null;
 
@@ -47,15 +50,15 @@ export function ReportIncidentModal({ isOpen, onClose }: Props) {
       setSeverity('MEDIUM');
       onClose();
     } catch (err: any) {
-      setError(err.response?.data?.detail || 'Failed to report incident.');
+      setError(errorMessage(err, 'Failed to report incident.'));
     }
   };
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-sm">
-      <div className="bg-slate-900 border border-slate-700 rounded-xl shadow-2xl w-full max-w-lg overflow-hidden flex flex-col">
+      <div ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="report-incident-title" className="bg-slate-900 border border-slate-700 rounded-lg shadow-2xl w-full max-w-lg overflow-hidden flex flex-col">
         <div className="flex justify-between items-center p-4 border-b border-slate-800 bg-slate-950">
-          <h2 className="text-lg font-bold text-slate-100 flex items-center gap-2">
+          <h2 id="report-incident-title" className="text-lg font-bold text-slate-100 flex items-center gap-2">
             <AlertTriangle className="w-5 h-5 text-orange-500" />
             Report Incident
           </h2>
@@ -66,33 +69,33 @@ export function ReportIncidentModal({ isOpen, onClose }: Props) {
 
         <form onSubmit={handleSubmit} className="p-4 space-y-4">
           {error && (
-            <div className="p-3 bg-red-900/30 border border-red-500/50 rounded text-sm text-red-400">
+            <div role="alert" className="p-3 bg-red-900/30 border border-red-500/50 rounded text-sm text-red-400">
               {error}
             </div>
           )}
           
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">Affected Segment *</label>
-            <select
+            <label htmlFor="reportincidentmodal-affected-segment" className="field-label">Affected Segment *</label>
+            <select id="reportincidentmodal-affected-segment" data-autofocus
               value={segmentId}
               onChange={(e) => setSegmentId(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-md p-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+              className="field"
               required
             >
               <option value="">Select a segment...</option>
               {segments?.map(s => (
-                <option key={s.id} value={s.id}>{s.name} ({s.start_point} to {s.end_point})</option>
+                <option key={s.id} value={s.id}>{s.name}</option>
               ))}
             </select>
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">Title *</label>
-            <input
+            <label htmlFor="reportincidentmodal-title" className="field-label">Title *</label>
+            <input id="reportincidentmodal-title"
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-md p-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+              className="field"
               placeholder="e.g. Multi-vehicle collision"
               required
               minLength={5}
@@ -101,11 +104,11 @@ export function ReportIncidentModal({ isOpen, onClose }: Props) {
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1">Description</label>
-            <textarea
+            <label htmlFor="reportincidentmodal-description" className="field-label">Description</label>
+            <textarea id="reportincidentmodal-description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              className="w-full bg-slate-950 border border-slate-700 rounded-md p-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+              className="field"
               placeholder="Additional details..."
               rows={3}
               maxLength={1000}
@@ -114,11 +117,11 @@ export function ReportIncidentModal({ isOpen, onClose }: Props) {
 
           <div className="flex gap-4">
             <div className="flex-1">
-              <label className="block text-xs font-medium text-slate-400 mb-1">Incident Type</label>
-              <select
+              <label htmlFor="reportincidentmodal-incident-type" className="field-label">Incident Type</label>
+              <select id="reportincidentmodal-incident-type"
                 value={incidentType}
                 onChange={(e) => setIncidentType(e.target.value as AlertType)}
-                className="w-full bg-slate-950 border border-slate-700 rounded-md p-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+                className="field"
               >
                 <option value="ACCIDENT">Accident</option>
                 <option value="ROAD_CLOSURE">Road Closure</option>
@@ -126,16 +129,15 @@ export function ReportIncidentModal({ isOpen, onClose }: Props) {
                 <option value="WEATHER">Weather</option>
                 <option value="EMERGENCY">Emergency</option>
                 <option value="CONGESTION">Congestion</option>
-                <option value="OTHER">Other</option>
               </select>
             </div>
             
             <div className="flex-1">
-              <label className="block text-xs font-medium text-slate-400 mb-1">Severity</label>
-              <select
+              <label htmlFor="reportincidentmodal-severity" className="field-label">Severity</label>
+              <select id="reportincidentmodal-severity"
                 value={severity}
                 onChange={(e) => setSeverity(e.target.value as AlertSeverity)}
-                className="w-full bg-slate-950 border border-slate-700 rounded-md p-2 text-sm text-slate-200 focus:outline-none focus:border-blue-500"
+                className="field"
               >
                 <option value="LOW">Low</option>
                 <option value="MEDIUM">Medium</option>
@@ -150,14 +152,14 @@ export function ReportIncidentModal({ isOpen, onClose }: Props) {
               type="button"
               onClick={onClose}
               disabled={isPending}
-              className="px-4 py-2 text-sm font-medium text-slate-300 hover:text-slate-100 transition-colors"
+              className="btn btn-ghost"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={isPending || !title || !segmentId}
-              className="flex items-center gap-2 px-4 py-2 bg-blue-600 hover:bg-blue-500 text-white text-sm font-medium rounded-md transition-colors disabled:opacity-50"
+              className="btn btn-primary"
             >
               {isPending && <Spinner size={16} />}
               Submit Incident

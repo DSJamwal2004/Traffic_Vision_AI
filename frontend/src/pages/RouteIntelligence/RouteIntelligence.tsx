@@ -4,6 +4,8 @@ import { RouteSidebar } from './RouteSidebar';
 import { RouteDetailView } from './RouteDetailView';
 import { RouteComparisonView } from './RouteComparisonView';
 import { RouteMap } from './RouteMap';
+import { useRoutes } from '../../api/queries';
+import { SPLIT_LAYOUT_QUERY, useMediaQuery } from '../../hooks/useMediaQuery';
 
 export function RouteIntelligence() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -18,6 +20,11 @@ export function RouteIntelligence() {
   const [isCompareMode, setIsCompareMode] = useState(urlCompareIds.length > 0);
   const [selectedRouteId, setSelectedRouteId] = useState<string | null>(urlRouteId);
   const [compareIds, setCompareIds] = useState<string[]>(urlCompareIds);
+
+  // Side by side (tablet and up), show the first route on the map instead of an empty map.
+  const { data: routes } = useRoutes();
+  const isSplitLayout = useMediaQuery(SPLIT_LAYOUT_QUERY);
+  const shownRouteId = selectedRouteId ?? (isSplitLayout ? routes?.[0]?.id ?? null : null);
 
   // Sync state from URL
   useEffect(() => {
@@ -95,7 +102,7 @@ export function RouteIntelligence() {
         <RouteSidebar 
           isCompareMode={isCompareMode}
           onModeChange={handleModeToggle}
-          selectedRouteId={selectedRouteId}
+          selectedRouteId={shownRouteId}
           onSingleSelect={handleSingleSelect}
           compareIds={compareIds}
           onToggleCompare={handleToggleCompare}
@@ -106,7 +113,7 @@ export function RouteIntelligence() {
       <div className="flex-1 flex flex-col min-w-0 overflow-hidden h-2/3 md:h-full relative">
         <div className="flex-1 relative z-0">
           <RouteMap 
-            selectedRouteId={isCompareMode ? null : selectedRouteId} 
+            selectedRouteId={isCompareMode ? null : shownRouteId} 
             compareIds={isCompareMode ? compareIds : []} 
           />
         </div>
@@ -114,8 +121,8 @@ export function RouteIntelligence() {
         {/* Overlays / Bottom panels for details */}
         <div className="absolute inset-x-0 bottom-0 z-10 pointer-events-none p-4 max-h-[60%] overflow-y-auto flex flex-col justify-end">
           <div className="pointer-events-auto">
-            {!isCompareMode && selectedRouteId && (
-              <RouteDetailView routeId={selectedRouteId} />
+            {!isCompareMode && shownRouteId && (
+              <RouteDetailView routeId={shownRouteId} />
             )}
             {isCompareMode && (
               <RouteComparisonView 

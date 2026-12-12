@@ -26,7 +26,6 @@ import uuid
 
 from fastapi import Depends
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from jose import JWTError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_db
@@ -36,9 +35,11 @@ from app.core.exceptions import (
     TokenInvalidError,
     UserInactiveError,
     UserNotFoundError,
+    TokenRevokedError,
 )
 from app.core.logging import get_logger
-from app.core.security import decode_access_token
+from app.services.rate_limiter import RateLimiter
+from app.core.security import JWTError, TokenExpired, decode_access_token
 from app.models.user import User, UserRole
 from app.repositories.user_repository import UserRepository
 from app.services.auth_service import AuthService
@@ -73,10 +74,9 @@ async def get_current_user(
 
     try:
         payload = decode_access_token(token)
+    except TokenExpired as exc:
+        raise TokenExpiredError() from exc
     except JWTError as exc:
-        err_msg = str(exc).lower()
-        if "expired" in err_msg:
-            raise TokenExpiredError() from exc
         raise TokenInvalidError() from exc
 
     subject: str | None = payload.get("sub")
@@ -97,6 +97,14 @@ async def get_current_user(
 
     if not user.is_active:
         raise UserInactiveError()
+
+    # Token revocation (AUDIT-016): tokens minted before the user's last password
+    # change or deactivation carry an older `tv`. Tokens issued before this
+    # feature have no claim and are accepted only while the version is still 0.
+    token_version = payload.get("tv", 0)
+    if not isinstance(token_version, int) or isinstance(token_version, bool) or token_version != user.token_version:
+        logger.info("Rejected revoked token | sub=%s", subject)
+        raise TokenRevokedError()
 
     return user
 
@@ -139,6 +147,11 @@ def require_role(*roles: UserRole):
 def get_auth_service(db: AsyncSession = Depends(get_db)) -> AuthService:
     """FastAPI dependency for AuthService."""
     return AuthService(UserRepository(db))
+
+
+def get_rate_limiter(db: AsyncSession = Depends(get_db)) -> RateLimiter:
+    """Request-scoped rate limiter sharing the request's session (AUDIT-015)."""
+    return RateLimiter(db)
 
 
 def get_user_service(db: AsyncSession = Depends(get_db)) -> UserService:

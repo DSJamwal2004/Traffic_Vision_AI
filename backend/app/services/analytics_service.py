@@ -11,6 +11,7 @@ from app.core.config import settings
 from app.core.exceptions import (
     AnalyticsInvalidBucketError,
     AnalyticsRangeExceededError,
+    AnalyticsResultLimitError,
     InvalidDateRangeError,
     SegmentNotFoundError,
 )
@@ -39,6 +40,57 @@ from app.schemas.insight import TrafficInsightRead
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from app.services.insight_service import InsightService
+
+
+# ── Query bounds (AUDIT-004) ──────────────────────────────────────────────────
+DEFAULT_ANALYTICS_WINDOW = timedelta(hours=24)
+HISTORY_MAX_RANGE = timedelta(days=90)
+PEAK_HOURS_MAX_RANGE = timedelta(days=30)
+HISTORY_ALLOWED_BUCKETS = frozenset({5, 15, 30, 60})
+HISTORY_MAX_BUCKETS = 10_000
+
+
+def _as_utc(value: datetime) -> datetime:
+    """Interpret naive datetimes as UTC and convert aware ones to UTC."""
+    if value.tzinfo is None:
+        return value.replace(tzinfo=UTC)
+    return value.astimezone(UTC)
+
+
+def resolve_time_window(
+    from_dt: datetime | None,
+    to_dt: datetime | None,
+    *,
+    default_window: timedelta,
+    max_range: timedelta,
+    now: datetime | None = None,
+) -> tuple[datetime, datetime]:
+    """
+    Resolve an optional [from_dt, to_dt] pair into a bounded UTC window.
+
+      - neither given   -> [now - default_window, now]
+      - only to_dt      -> [to_dt - default_window, to_dt]
+      - only from_dt    -> [from_dt, now]
+      - both            -> as given
+
+    Raises InvalidDateRangeError when start >= end and
+    AnalyticsRangeExceededError when the window is longer than max_range
+    (also when only one bound was supplied).
+    """
+    now = _as_utc(now) if now is not None else datetime.now(UTC)
+    start = _as_utc(from_dt) if from_dt is not None else None
+    end = _as_utc(to_dt) if to_dt is not None else None
+
+    if end is None:
+        end = now
+    if start is None:
+        start = end - default_window
+
+    if start >= end:
+        raise InvalidDateRangeError()
+    if end - start > max_range:
+        raise AnalyticsRangeExceededError(max_days=max_range.days)
+    return start, end
 
 
 class AnalyticsService:
@@ -97,12 +149,12 @@ class AnalyticsService:
     async def get_peak_hour_averages(
         self, from_dt: datetime | None = None, to_dt: datetime | None = None
     ) -> list[PeakHourRead]:
-        if from_dt and to_dt:
-            if from_dt >= to_dt:
-                raise InvalidDateRangeError()
-            if (to_dt - from_dt).days > 30:
-                raise AnalyticsRangeExceededError(max_days=30)
-
+        from_dt, to_dt = resolve_time_window(
+            from_dt,
+            to_dt,
+            default_window=DEFAULT_ANALYTICS_WINDOW,
+            max_range=PEAK_HOURS_MAX_RANGE,
+        )
         averages = await self.reading_repo.get_hourly_averages(from_dt=from_dt, to_dt=to_dt)
         return [
             PeakHourRead(
@@ -124,49 +176,34 @@ class AnalyticsService:
         if not segment:
             raise SegmentNotFoundError(segment_id)
 
-        if from_dt and to_dt:
-            if from_dt >= to_dt:
-                raise InvalidDateRangeError()
-            if (to_dt - from_dt).days > 90:
-                raise AnalyticsRangeExceededError(max_days=90)
-
-        if bucket_minutes not in {5, 15, 30, 60}:
+        if bucket_minutes not in HISTORY_ALLOWED_BUCKETS:
             raise AnalyticsInvalidBucketError(bucket_minutes)
 
-        readings = await self.reading_repo.get_all(
+        from_dt, to_dt = resolve_time_window(
+            from_dt,
+            to_dt,
+            default_window=DEFAULT_ANALYTICS_WINDOW,
+            max_range=HISTORY_MAX_RANGE,
+        )
+        if (to_dt - from_dt) / timedelta(minutes=bucket_minutes) > HISTORY_MAX_BUCKETS:
+            raise AnalyticsResultLimitError(max_buckets=HISTORY_MAX_BUCKETS)
+
+        # Aggregation happens in the database; only one row per bucket is returned.
+        rows = await self.reading_repo.get_bucketed_history(
             segment_id=segment_id,
             from_dt=from_dt,
             to_dt=to_dt,
-            limit=1000000,
+            bucket_minutes=bucket_minutes,
         )
-
-        if not readings:
-            return []
-
-        # Group by bucket
-        buckets = defaultdict(list)
-        for r in readings:
-            dt = r.recorded_at
-            # round down to nearest bucket_minutes
-            minute = (dt.minute // bucket_minutes) * bucket_minutes
-            bucket_start = dt.replace(minute=minute, second=0, microsecond=0)
-            buckets[bucket_start].append(r)
-
-        history = []
-        for bucket_start in sorted(buckets.keys()):
-            bucket_readings = buckets[bucket_start]
-            count = len(bucket_readings)
-            avg_vc = sum(r.vehicle_count for r in bucket_readings) / count
-            avg_speed = sum(r.average_speed_kmh for r in bucket_readings) / count
-            history.append(
-                HistoryBucketRead(
-                    bucket_start=bucket_start,
-                    avg_vehicle_count=avg_vc,
-                    avg_speed_kmh=avg_speed,
-                    reading_count=count,
-                )
+        history = [
+            HistoryBucketRead(
+                bucket_start=row["bucket_start"],
+                avg_vehicle_count=row["avg_vehicle_count"],
+                avg_speed_kmh=row["avg_speed_kmh"],
+                reading_count=row["reading_count"],
             )
-
+            for row in rows
+        ]
         return history
 
     async def get_segment_trends(self, segment_id: uuid.UUID) -> SegmentTrendsRead:
@@ -367,18 +404,12 @@ class AnalyticsService:
         candidates: dict[uuid.UUID, int] = {}
         
         # a. Active Alerts
-        from app.models.alert import AlertStatus
-        active_alerts = await self.alert_repo.get_all(status=AlertStatus.ACTIVE) # get all active
-        for a in active_alerts:
-            # We must resolve priority: CRITICAL=5, HIGH=4
-            score = 0
-            if a.severity == AlertSeverity.CRITICAL:
-                score = 5
-            elif a.severity == AlertSeverity.HIGH:
-                score = 4
-                
-            if score > 0:
-                candidates[a.segment_id] = max(candidates.get(a.segment_id, 0), score)
+        # Every active HIGH/CRITICAL alert counts, not just the newest page of
+        # alerts (get_all defaults to limit=100) (AUDIT-018).
+        alert_scores = {AlertSeverity.CRITICAL: 5, AlertSeverity.HIGH: 4}
+        for seg_id, severity in await self.alert_repo.get_active_segment_severities(list(alert_scores)):
+            score = alert_scores[severity]
+            candidates[seg_id] = max(candidates.get(seg_id, 0), score)
                 
         # b. Current Congestion
         latest_readings = await self.reading_repo.get_latest_per_segment()

@@ -7,7 +7,7 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115-green.svg)](https://fastapi.tiangolo.com)
 [![SQLAlchemy](https://img.shields.io/badge/SQLAlchemy-2.x_Async-red.svg)](https://sqlalchemy.org)
 [![PostgreSQL](https://img.shields.io/badge/PostgreSQL-14+-blue.svg)](https://postgresql.org)
-[![Tests](https://img.shields.io/badge/Pytest-367_Passed%20%7C%205_PG_Validated-brightgreen.svg)](../tests/)
+[![Tests](https://img.shields.io/badge/Pytest-SQLite%20%2B%20PostgreSQL%20CI-brightgreen.svg)](../tests/)
 [![Status](https://img.shields.io/badge/Release-v1.4.0_Milestone_4-success.svg)](CHANGELOG.md)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](../LICENSE)
 
@@ -21,12 +21,12 @@ The backend is fully complete and hardened for **v1.4.0 (Milestone 4)**, featuri
 
 ### Core System Capabilities
 - 🔐 **Stateless Authentication & User Management**: JWT (HS256) bearer token authentication, bcrypt (12 rounds) password security, and 3-tier Role-Based Access Control (`ADMIN`, `TRAFFIC_CONTROLLER`, `PUBLIC_USER`).
-- 📹 **Traffic Camera Network (Module 1)**: IoT camera device registry, status lifecycle (`ACTIVE`, `OFFLINE`, `MAINTENANCE`), geographic positioning (lat/long), soft deletion (`deleted_at`), and segment dependency guards.
-- 🛣️ **Road Segment Topology (Module 2)**: Spatial road segment definitions linking cameras, operational status (`ACTIVE`, `CONSTRUCTION`, `CLOSED`), and dynamic latest-reading resolution.
-- 📊 **Time-Series Traffic Readings (Module 3)**: High-throughput ingestion of traffic observations (`BIGSERIAL` PK), immutable append-only data architecture, vehicle counting, speed tracking, congestion scoring (`LOW`, `MODERATE`, `HEAVY`, `SEVERE`), and window-function aggregations.
-- 🚨 **Traffic Incident Alerts (Module 4)**: Real-time incident reporting, multi-type taxonomy (`CONGESTION`, `ACCIDENT`, `WEATHER`, `ROADWORK`, `HAZARD`), severity levels (`LOW` to `CRITICAL`), and strict status state machine (`ACTIVE` → `RESOLVED` / `DISMISSED`).
-- 🔮 **Predictive Traffic Forecasting (Module 5)**: Machine-learning forecasting pipeline utilizing dynamically trained `RandomForestRegressor`, orchestrating historical readings to predict future congestion, prediction horizon scheduling, model version tracking, and lifecycle execution (`PENDING` → `COMPLETED` / `FAILED`).
-- 🗺️ **Dynamic Multi-Segment Routes (Module 6)**: Multi-segment route definition, ordered intersection sequencing, real-time route congestion aggregation, congestion-aware route comparison, dynamic travel-time estimation based on live readings, and external maps integration via OSRM adapters.
+- 📹 **Traffic Camera Network (Module 1)**: IoT camera device registry, status lifecycle (`ACTIVE`, `INACTIVE`, `MAINTENANCE`, `OFFLINE`), geographic positioning (lat/long), soft deletion (`deleted_at`), and segment dependency guards.
+- 🛣️ **Road Segment Topology (Module 2)**: Spatial road segment definitions linking cameras, operational status (`ACTIVE`, `INACTIVE`, `UNDER_MAINTENANCE`, `CLOSED`), and dynamic latest-reading resolution.
+- 📊 **Time-Series Traffic Readings (Module 3)**: High-throughput ingestion of traffic observations (`BIGSERIAL` PK), immutable append-only data architecture, vehicle counting, speed tracking, congestion levels (`FREE_FLOW`, `LIGHT`, `MODERATE`, `HEAVY`, `STANDSTILL`), and window-function aggregations.
+- 🚨 **Traffic Incident Alerts (Module 4)**: Real-time incident reporting, multi-type taxonomy (`CONGESTION`, `ACCIDENT`, `WEATHER`, `ROAD_CLOSURE`, `EMERGENCY`, `ROADWORKS`), severity levels (`LOW` to `CRITICAL`), and strict status state machine (`ACTIVE` → `RESOLVED` / `DISMISSED`).
+- 🔮 **Predictive Traffic Forecasting (Module 5)**: Machine-learning forecasting pipeline using pre-trained Random Forest models (15/30/60 min) on readings resampled to 5-minute steps (no training at request time), prediction horizon scheduling, model version tracking, and lifecycle execution (`PENDING` → `COMPLETED` / `FAILED`).
+- 🗺️ **Dynamic Multi-Segment Routes (Module 6)**: Multi-segment route definition, ordered intersection sequencing, real-time route congestion aggregation, congestion-aware route comparison, dynamic travel-time estimation based on live readings, and optional OSRM free-flow travel times (`MAPS_ROUTING_ENABLED`, off by default).
 - 📈 **Operational Analytics & Intelligence (Module 7)**: System-wide snapshot summaries, real-time spatial congestion heatmaps, prediction analytics (reporting completion rates and model states), peak-hour time-series analysis, segment time-bucketing (5/15/30/60 min intervals), and cross-domain reports with RBAC protection.
 
 ---
@@ -97,7 +97,7 @@ app/
 | **ORM** | SQLAlchemy | 2.x (Async) | Declarative async ORM with native PostgreSQL ENUM support |
 | **Migrations** | Alembic | Latest | Reversible schema migration management |
 | **Validation** | Pydantic | v2.x | Request/response schema validation and settings |
-| **Authentication** | `python-jose` + `passlib` | 4.0.1 (bcrypt) | Stateless JWT (HS256) minting & 12-round bcrypt hashing |
+| **Authentication** | `PyJWT` + `passlib` | 4.0.1 (bcrypt) | Stateless JWT (HS256) minting & 12-round bcrypt hashing |
 | **Testing** | Pytest + `httpx` + `aiosqlite` | Latest | Async test suite with in-memory SQLite support |
 
 ---
@@ -119,7 +119,7 @@ python -m venv .venv
 source .venv/bin/activate        # Linux/macOS
 
 # Install production dependencies
-pip install -r requirements.txt
+pip install -r requirements-dev.txt   # runtime + test tooling
 ```
 
 ### 2. Configure Environment Variables
@@ -158,6 +158,8 @@ Access the interactive API documentation:
 
 ## API Endpoints Reference
 
+> Complete, generated endpoint list with access rules: [`API_ENDPOINTS.md`](API_ENDPOINTS.md).
+
 The table below lists all endpoints exposed under `/api/v1`:
 
 | Module | Method | Endpoint | Min Role | Description |
@@ -165,7 +167,7 @@ The table below lists all endpoints exposed under `/api/v1`:
 | **Health** | `GET` | `/api/v1/health` | Public | System health check & version info |
 | **Auth** | `POST` | `/api/v1/auth/register` | Public | Create new user account |
 | **Auth** | `POST` | `/api/v1/auth/login` | Public | Authenticate & receive JWT bearer token |
-| **Auth** | `POST` | `/api/v1/auth/logout` | Bearer | Discard session token (stateless client hint) |
+| **Auth** | `POST` | `/api/v1/auth/logout` | Public | Client discards its token (password change/deactivation revoke all tokens server-side) |
 | **Users** | `GET` | `/api/v1/users/me` | Bearer | Get current user's profile |
 | **Users** | `PUT` | `/api/v1/users/me` | Bearer | Update current user's profile |
 | **Cameras** | `GET` | `/api/v1/cameras` | Bearer | List cameras with status filtering & pagination |
@@ -203,7 +205,7 @@ The table below lists all endpoints exposed under `/api/v1`:
 | **Routes** | `DELETE` | `/api/v1/routes/{id}` | `ADMIN` | Soft-delete a route |
 | **Routes** | `GET` | `/api/v1/routes/{id}/traffic` | Bearer | Get real-time aggregated traffic across route |
 | **Routes** | `POST` | `/api/v1/routes/{id}/segments` | `ADMIN` | Attach segment to route at sequence order |
-| **Routes** | `DELETE` | `/api/v1/routes/{id}/segments/{assoc_id}` | `ADMIN` | Remove segment from route |
+| **Routes** | `DELETE` | `/api/v1/routes/{id}/segments/{segment_id}` | `ADMIN` | Remove segment from route |
 | **Notifications** | `GET` | `/api/v1/notifications/me` | Bearer | Retrieve owned user notifications |
 | **Notifications** | `PATCH` | `/api/v1/notifications/{id}/read` | Bearer | Mark owned notification as read |
 | **Incidents** | `POST` | `/api/v1/incidents` | `CONTROLLER` | Report traffic incident triggering alerts |
@@ -214,7 +216,7 @@ The table below lists all endpoints exposed under `/api/v1`:
 | **Analytics** | `GET` | `/api/v1/analytics/segments/{id}/trends` | `CONTROLLER` | Segment statistical trend analysis |
 | **Analytics** | `GET` | `/api/v1/analytics/reports` | `CONTROLLER` | Comprehensive multi-domain analytical report |
 | **Analytics** | `GET` | `/api/v1/analytics/ai-report` | `CONTROLLER` | AI traffic intelligence report across domains |
-| **Insights** | `GET` | `/api/v1/insights/segment/{id}` | Bearer | Structured AI insights for a specific segment |
+| **Insights** | `GET` | `/api/v1/insights/segment/{id}` | `ADMIN`, `TRAFFIC_CONTROLLER` | Structured AI insights for a specific segment |
 
 > **Note:** `CONTROLLER` denotes `TRAFFIC_CONTROLLER` or `ADMIN` roles. Detailed request/response payloads are in [API_REFERENCE.md](API_REFERENCE.md).
 

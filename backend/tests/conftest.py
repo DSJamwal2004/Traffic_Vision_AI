@@ -10,6 +10,7 @@ Architecture:
     - Provides ready-made user fixtures for common test patterns.
 """
 import asyncio
+import os
 from collections.abc import AsyncGenerator
 
 import pytest
@@ -22,8 +23,13 @@ from app.core.security import hash_password
 from app.main import app
 from app.models.user import User, UserRole
 
-# ── SQLite in-memory test database ───────────────────────────────────────────
-TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"
+# ── Test database ────────────────────────────────────────────────────────────
+# Default: a fresh in-memory SQLite database per test (fast, no services).
+# AUDIT-017: set TEST_DATABASE_URL to a dedicated, disposable PostgreSQL
+# database (CI does) to run the same suite against PostgreSQL. Every test
+# creates and drops all tables, so never point it at a database with data.
+TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL", "sqlite+aiosqlite:///:memory:")
+IS_SQLITE = TEST_DATABASE_URL.startswith("sqlite")
 
 
 @pytest_asyncio.fixture(scope="function")
@@ -187,3 +193,35 @@ async def segment(test_db: AsyncSession):
     await test_db.commit()
     await test_db.refresh(seg)
     return seg
+
+
+# ── Foreign-key-enforcing database (AUDIT-003) ───────────────────────────────
+# SQLite does not enforce FOREIGN KEY constraints unless PRAGMA foreign_keys=ON
+# is set per connection. The default `test_db` fixture leaves it off (existing
+# behaviour); tests that must prove "no invalid FK rows are written" use this one.
+
+@pytest_asyncio.fixture(scope="function")
+async def fk_test_db() -> AsyncGenerator[AsyncSession, None]:
+    from sqlalchemy import event
+    from sqlalchemy.pool import StaticPool
+
+    engine = create_async_engine(TEST_DATABASE_URL, echo=False, poolclass=StaticPool)
+
+    if IS_SQLITE:  # PostgreSQL always enforces foreign keys
+        @event.listens_for(engine.sync_engine, "connect")
+        def _enable_sqlite_fks(dbapi_connection, _record) -> None:  # noqa: ANN001
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
+    session_factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    async with session_factory() as session:
+        session.info["session_factory"] = session_factory
+        yield session
+
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+    await engine.dispose()

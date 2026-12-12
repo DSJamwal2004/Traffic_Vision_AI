@@ -18,33 +18,39 @@ const mockUser = {
   updated_at: new Date().toISOString()
 };
 
+const mockAlerts = [
+  {
+    id: 'a1',
+    title: 'Accident on I-95',
+    description: 'Multi-car collision',
+    status: 'ACTIVE',
+    severity: 'HIGH',
+    alert_type: 'ACCIDENT',
+    segment_id: 'seg1',
+    created_at: new Date().toISOString()
+  },
+  {
+    id: 'a2',
+    title: 'Roadworks on Main St',
+    description: 'Lane closed',
+    status: 'RESOLVED',
+    severity: 'MEDIUM',
+    alert_type: 'ROADWORKS',
+    segment_id: 'seg2',
+    created_at: new Date().toISOString()
+  }
+];
+
+// AUDIT-018: the workspace reads one server-side page plus the server total.
+const useAlertsPageMock = vi.fn((_filters: unknown, _page: number) => ({
+  data: { items: mockAlerts, total: 120 },
+  isLoading: false,
+  isError: false
+}));
+
 vi.mock('../../api/queries', () => ({
-  useAlerts: () => ({
-    data: [
-      {
-        id: 'a1',
-        title: 'Accident on I-95',
-        description: 'Multi-car collision',
-        status: 'ACTIVE',
-        severity: 'HIGH',
-        alert_type: 'ACCIDENT',
-        segment_id: 'seg1',
-        created_at: new Date().toISOString()
-      },
-      {
-        id: 'a2',
-        title: 'Roadworks on Main St',
-        description: 'Lane closed',
-        status: 'RESOLVED',
-        severity: 'MEDIUM',
-        alert_type: 'ROADWORKS',
-        segment_id: 'seg2',
-        created_at: new Date().toISOString()
-      }
-    ],
-    isLoading: false,
-    isError: false
-  }),
+  ALERTS_PAGE_SIZE: 50,
+  useAlertsPage: (filters: unknown, page: number) => useAlertsPageMock(filters, page),
   useAlert: (id: string) => {
     if (id === 'non-existent-id') {
       return {
@@ -110,12 +116,44 @@ describe('AlertsWorkspace', () => {
     expect(screen.getByText('Roadworks on Main St')).toBeInTheDocument();
 
     // Controller should see the "Report Incident" button
-    const reportBtn = screen.getByText('Report Incident');
+    const reportBtn = screen.getByText('Report incident');
     expect(reportBtn).toBeInTheDocument();
     
     // Open modal
     fireEvent.click(reportBtn);
     expect(screen.getByText('Affected Segment *')).toBeInTheDocument();
+  });
+
+  it('sends filters and the page number to the server instead of filtering locally', () => {
+    useAlertsPageMock.mockClear();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter>
+          <AuthProvider>
+            <AlertsWorkspace />
+          </AuthProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByText('1–50 of 120')).toBeInTheDocument();
+    expect(screen.getByText('Page 1 / 3')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByLabelText('Next page'));
+    expect(useAlertsPageMock).toHaveBeenLastCalledWith(expect.objectContaining({ status: '' }), 1);
+
+    const callsBefore = useAlertsPageMock.mock.calls.length;
+    fireEvent.change(screen.getByLabelText('Filter by status'), { target: { value: 'ACTIVE' } });
+    // A filter change goes to the server and resets to the first page in the same
+    // render: the new filter is never requested at the old offset.
+    const afterChange = useAlertsPageMock.mock.calls.slice(callsBefore);
+    expect(afterChange.length).toBeGreaterThan(0);
+    for (const [filters, page] of afterChange) {
+      if ((filters as { status: string }).status === 'ACTIVE') expect(page).toBe(0);
+    }
+    expect(useAlertsPageMock).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'ACTIVE' }), 0);
+    // Rows come from the server response as-is (no client-side status filtering).
+    expect(screen.getByText('Roadworks on Main St')).toBeInTheDocument();
   });
 
   it('renders alert detail when deep linked with valid alert_id', () => {
@@ -131,7 +169,8 @@ describe('AlertsWorkspace', () => {
 
     // Should render the alert details panel
     expect(screen.getAllByText('Accident on I-95').length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText('Severity: HIGH')).toBeInTheDocument();
+    expect(screen.getByText('Severity')).toBeInTheDocument();
+    expect(screen.getAllByText('High').length).toBeGreaterThanOrEqual(1);
   });
 
   it('renders controlled not-found state when deep linked with invalid alert_id without crashing', () => {

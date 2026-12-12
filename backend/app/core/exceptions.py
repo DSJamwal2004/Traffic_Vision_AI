@@ -68,6 +68,31 @@ class TokenInvalidError(AuthenticationError):
         super().__init__("Access token is invalid.")
 
 
+class TokenRevokedError(AuthenticationError):
+    """Raised when a JWT was issued before the user's tokens were revoked
+    (password change or deactivation; AUDIT-016). Maps to 401 like other auth errors."""
+
+    def __init__(self) -> None:
+        super().__init__("Access token is no longer valid. Please sign in again.")
+
+
+class RateLimitExceededError(AppBaseException):
+    """Raised when a rate limit is exceeded (AUDIT-015). Maps to 429 with Retry-After.
+    The message is deliberately generic: no IP, email or counter details."""
+
+    def __init__(self, retry_after_seconds: int) -> None:
+        super().__init__("Too many attempts. Please wait and try again later.")
+        self.retry_after_seconds = retry_after_seconds
+
+
+class InvalidCurrentPasswordError(AppBaseException):
+    """Raised when a password change supplies a wrong current password.
+    400, not 401: the session itself is valid and must not be logged out."""
+
+    def __init__(self) -> None:
+        super().__init__("The current password is incorrect.")
+
+
 # ─── Authorization Exceptions ────────────────────────────────────────────────
 
 class PermissionDeniedError(AppBaseException):
@@ -101,6 +126,20 @@ class UserInactiveError(AppBaseException):
 
     def __init__(self) -> None:
         super().__init__("This account has been deactivated.")
+
+
+class LastActiveAdminError(AppBaseException):
+    """Raised when an operation would leave the system without an active ADMIN."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "This change would leave the system without an active administrator. "
+            "Promote or activate another ADMIN first."
+        )
+
+
+class AdminBootstrapError(AppBaseException):
+    """Raised when the initial-administrator bootstrap cannot proceed safely."""
 
 
 # ─── Traffic Camera Exceptions ────────────────────────────────────────────────
@@ -144,6 +183,13 @@ class ReadingNotFoundError(AppBaseException):
 
     def __init__(self, reading_id: object = "") -> None:
         super().__init__(f"Traffic reading {reading_id} not found.")
+
+
+class DuplicateReadingError(AppBaseException):
+    """A reading with the same segment and recorded_at already exists. 409."""
+
+    def __init__(self, segment_id: object, recorded_at: object) -> None:
+        super().__init__(f"A reading for segment {segment_id} at {recorded_at} already exists.")
 
 
 class InvalidReadingTimeError(AppBaseException):
@@ -199,13 +245,34 @@ class PredictionTimeInPastError(AppBaseException):
         super().__init__("prediction_for must be a future timestamp.")
 
 
+class UnsupportedForecastHorizonError(AppBaseException):
+    """The models exist only for 15, 30 and 60 minutes; other horizons used to be
+    silently answered by the nearest model but labelled with the requested time. 422."""
+
+    def __init__(self, requested: int, supported: tuple[int, ...]) -> None:
+        super().__init__(
+            f"Unsupported forecast horizon: {requested} minutes. Supported horizons: "
+            f"{', '.join(str(h) for h in supported)} minutes."
+        )
+
+
+class ForecastModelsUnavailableError(AppBaseException):
+    """The forecast models could not be loaded (missing or incompatible artifacts). 503."""
+
+    def __init__(self) -> None:
+        super().__init__("Forecasting is temporarily unavailable: the prediction models are not loaded.")
+
+
 class InsufficientReadingsError(AppBaseException):
     """Raised when not enough historical readings exist to run ML inference."""
 
-    def __init__(self, segment_id: object, actual: int, required: int) -> None:
+    def __init__(self, segment_id: object, actual: int, required: int, reason: str | None = None) -> None:
         super().__init__(
-            f"Insufficient readings for segment {segment_id}: "
-            f"{actual} available, {required} required."
+            reason
+            or (
+                f"Insufficient readings for segment {segment_id}: "
+                f"{actual} available, {required} required."
+            )
         )
         self.actual = actual
         self.required = required
@@ -227,6 +294,18 @@ class RouteSequenceConflictError(AppBaseException):
         super().__init__(
             f"Sequence order {order} is already taken in route {route_id}."
         )
+
+
+class RouteSegmentAlreadyPresentError(RouteSequenceConflictError):
+    """Raised when a segment is added to a route it already belongs to (AUDIT-024). 409."""
+
+    def __init__(self, route_id: object, segment_id: object) -> None:
+        AppBaseException.__init__(self, f"Segment {segment_id} is already part of route {route_id}.")
+
+
+class RouteNotContiguousError(AppBaseException):
+    """Raised when ROUTE_CONTIGUITY_MAX_GAP_KM is set and a segment does not connect
+    to its neighbours in the route (AUDIT-024). 422."""
 
 
 class SegmentNotInRouteError(AppBaseException):
@@ -260,6 +339,16 @@ class AnalyticsInvalidBucketError(AppBaseException):
     def __init__(self, bucket_minutes: int) -> None:
         super().__init__(
             f"Invalid bucket_minutes: {bucket_minutes}. Allowed values are 5, 15, 30, 60."
+        )
+
+
+class AnalyticsResultLimitError(AppBaseException):
+    """Raised when an analytics request would produce too many result rows."""
+
+    def __init__(self, max_buckets: int) -> None:
+        super().__init__(
+            f"Requested range and bucket size would return more than {max_buckets} buckets. "
+            "Use a shorter date range or a larger bucket_minutes value."
         )
 
 
@@ -380,6 +469,64 @@ async def user_inactive_handler(request: Request, exc: UserInactiveError) -> JSO
     )
 
 
+async def unsupported_horizon_handler(request: Request, exc: UnsupportedForecastHorizonError) -> JSONResponse:
+    return _error_response(request, status.HTTP_422_UNPROCESSABLE_ENTITY, exc.message, "UNSUPPORTED_FORECAST_HORIZON")
+
+
+async def forecast_models_unavailable_handler(request: Request, exc: ForecastModelsUnavailableError) -> JSONResponse:
+    logger.error("Forecast requested but models are not loaded | %s %s", request.method, request.url.path)
+    return _error_response(request, status.HTTP_503_SERVICE_UNAVAILABLE, exc.message, "FORECAST_UNAVAILABLE")
+
+
+async def duplicate_reading_handler(request: Request, exc: DuplicateReadingError) -> JSONResponse:
+    return _error_response(request, status.HTTP_409_CONFLICT, exc.message, "DUPLICATE_READING")
+
+
+async def integrity_error_handler(request: Request, exc: Exception) -> JSONResponse:
+    """
+    Map database integrity violations (unique/foreign-key conflicts, usually a
+    concurrent duplicate) to 409 instead of an opaque 500 (AUDIT-025). The
+    database message is logged, never returned.
+    """
+    logger.warning("Integrity conflict | %s %s | %s", request.method, request.url.path, type(exc).__name__)
+    return _error_response(
+        request,
+        status.HTTP_409_CONFLICT,
+        "The request conflicts with the current state of the data (it may have been changed "
+        "concurrently). Refresh and try again.",
+        "CONFLICT",
+    )
+
+
+async def rate_limit_exceeded_handler(request: Request, exc: RateLimitExceededError) -> JSONResponse:
+    """Map RateLimitExceededError -> 429 Too Many Requests with Retry-After."""
+    response = _error_response(request, status.HTTP_429_TOO_MANY_REQUESTS, exc.message, "RATE_LIMITED")
+    response.headers["Retry-After"] = str(exc.retry_after_seconds)
+    return response
+
+
+async def invalid_current_password_handler(
+    request: Request, exc: InvalidCurrentPasswordError
+) -> JSONResponse:
+    """Map InvalidCurrentPasswordError -> 400 Bad Request."""
+    logger.warning("Password change rejected | %s %s", request.method, request.url.path)
+    return _error_response(
+        request, status.HTTP_400_BAD_REQUEST, exc.message, "INVALID_CURRENT_PASSWORD"
+    )
+
+
+async def last_active_admin_handler(request: Request, exc: LastActiveAdminError) -> JSONResponse:
+    """Map LastActiveAdminError -> 409 Conflict."""
+    logger.warning("Last active admin protected | %s %s", request.method, request.url.path)
+    return _error_response(request, status.HTTP_409_CONFLICT, exc.message, "LAST_ACTIVE_ADMIN")
+
+
+async def analytics_result_limit_handler(request: Request, exc: "AnalyticsResultLimitError") -> JSONResponse:
+    """Map AnalyticsResultLimitError -> 422 Unprocessable Entity."""
+    logger.warning("Analytics result limit | %s %s | %s", request.method, request.url.path, exc.message)
+    return _error_response(request, status.HTTP_422_UNPROCESSABLE_ENTITY, exc.message, "ANALYTICS_RESULT_LIMIT")
+
+
 async def unhandled_exception_handler(request: Request, exc: Exception) -> JSONResponse:
     """Catch-all for unexpected exceptions. Hides internal details in production."""
     logger.exception(
@@ -477,6 +624,10 @@ async def route_not_found_handler(request: Request, exc: RouteNotFoundError) -> 
     return _error_response(request, status.HTTP_404_NOT_FOUND, exc.message, "ROUTE_NOT_FOUND")
 
 
+async def route_not_contiguous_handler(request: Request, exc: RouteNotContiguousError) -> JSONResponse:
+    return _error_response(request, status.HTTP_422_UNPROCESSABLE_ENTITY, exc.message, "ROUTE_NOT_CONTIGUOUS")
+
+
 async def route_sequence_conflict_handler(request: Request, exc: RouteSequenceConflictError) -> JSONResponse:
     """Map RouteSequenceConflictError -> 409 Conflict."""
     logger.warning("Route sequence conflict | %s %s | %s", request.method, request.url.path, exc.message)
@@ -526,6 +677,15 @@ def register_exception_handlers(app: FastAPI) -> None:
     app.add_exception_handler(UserNotFoundError, user_not_found_handler)  # type: ignore[arg-type]
     app.add_exception_handler(UserAlreadyExistsError, user_already_exists_handler)  # type: ignore[arg-type]
     app.add_exception_handler(UserInactiveError, user_inactive_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(LastActiveAdminError, last_active_admin_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(InvalidCurrentPasswordError, invalid_current_password_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(RateLimitExceededError, rate_limit_exceeded_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(UnsupportedForecastHorizonError, unsupported_horizon_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(DuplicateReadingError, duplicate_reading_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(ForecastModelsUnavailableError, forecast_models_unavailable_handler)  # type: ignore[arg-type]
+    from sqlalchemy.exc import IntegrityError  # noqa: PLC0415
+
+    app.add_exception_handler(IntegrityError, integrity_error_handler)  # type: ignore[arg-type]
     # ── Camera exceptions ─────────────────────────────────────────────────────
     app.add_exception_handler(CameraNotFoundError, camera_not_found_handler)  # type: ignore[arg-type]
     app.add_exception_handler(CameraInUseError, camera_in_use_handler)  # type: ignore[arg-type]
@@ -547,11 +707,13 @@ def register_exception_handlers(app: FastAPI) -> None:
     # ── Route exceptions ──────────────────────────────────────────────────────
     app.add_exception_handler(RouteNotFoundError, route_not_found_handler)  # type: ignore[arg-type]
     app.add_exception_handler(RouteSequenceConflictError, route_sequence_conflict_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(RouteNotContiguousError, route_not_contiguous_handler)  # type: ignore[arg-type]
     app.add_exception_handler(SegmentNotInRouteError, segment_not_in_route_handler)  # type: ignore[arg-type]
     app.add_exception_handler(NoViableRouteError, no_viable_route_handler)  # type: ignore[arg-type]
     # ── Analytics exceptions ──────────────────────────────────────────────────
     app.add_exception_handler(AnalyticsRangeExceededError, analytics_range_exceeded_handler)  # type: ignore[arg-type]
     app.add_exception_handler(AnalyticsInvalidBucketError, analytics_invalid_bucket_handler)  # type: ignore[arg-type]
+    app.add_exception_handler(AnalyticsResultLimitError, analytics_result_limit_handler)  # type: ignore[arg-type]
     # ── External API exceptions ───────────────────────────────────────────────
     app.add_exception_handler(ExternalAPIError, external_api_error_handler)  # type: ignore[arg-type]
     app.add_exception_handler(Exception, unhandled_exception_handler)  # type: ignore[arg-type]

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { KPISummary } from './Dashboard/KPISummary';
 import { TrafficMap } from './Dashboard/TrafficMap';
 import { CurrentTrafficPanel } from './Dashboard/CurrentTrafficPanel';
@@ -6,6 +6,7 @@ import { ForecastSummary } from './Dashboard/ForecastSummary';
 import { ActiveAlertsPanel } from './Dashboard/ActiveAlertsPanel';
 import { InsightsPanel } from './Dashboard/InsightsPanel';
 import { useCongestionHeatmap, useSegments } from '../api/queries';
+import { busiestSegmentId } from './Dashboard/busiestSegment';
 
 export function Dashboard() {
   const [selectedSegmentId, setSelectedSegmentId] = useState<string | null>(null);
@@ -15,6 +16,10 @@ export function Dashboard() {
   // TrafficMap also uses these hooks, but React Query caches and deduplicates.
   const { data: heatmapData } = useCongestionHeatmap();
   const { data: segmentsData } = useSegments();
+
+  // Open on the busiest segment instead of three empty "select a segment" panels.
+  const defaultSegmentId = useMemo(() => busiestSegmentId(heatmapData, segmentsData), [heatmapData, segmentsData]);
+  const activeSegmentId = selectedSegmentId ?? defaultSegmentId;
 
   return (
     <div className="flex flex-col space-y-6 max-w-7xl mx-auto h-full min-h-0 p-4 md:p-6 lg:p-8">
@@ -29,21 +34,22 @@ export function Dashboard() {
         <div className="lg:col-span-2 h-[400px] lg:h-full">
           <TrafficMap 
             onSegmentSelect={setSelectedSegmentId} 
-            selectedSegmentId={selectedSegmentId} 
+            selectedSegmentId={activeSegmentId} 
           />
         </div>
         <div className="h-full">
           <CurrentTrafficPanel 
-            segmentId={selectedSegmentId} 
+            segmentId={activeSegmentId} 
             heatmapData={heatmapData}
             segmentsData={segmentsData}
+            autoSelected={selectedSegmentId === null && activeSegmentId !== null}
           />
         </div>
       </section>
 
       {/* FORECAST SUMMARY */}
       <section>
-        <ForecastSummary segmentId={selectedSegmentId} />
+        <ForecastSummary segmentId={activeSegmentId} />
       </section>
 
       {/* OPERATIONS ROW */}
@@ -52,7 +58,7 @@ export function Dashboard() {
           <ActiveAlertsPanel />
         </div>
         <div className="h-80">
-          <InsightsPanel segmentId={selectedSegmentId} />
+          <InsightsPanel segmentId={activeSegmentId} />
         </div>
       </section>
 

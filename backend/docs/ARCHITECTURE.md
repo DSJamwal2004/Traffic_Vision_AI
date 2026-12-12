@@ -55,7 +55,8 @@ app/
 │
 ├── ml/                      # Machine Learning supporting logic
 │   ├── feature_engineering.py # Data transforms and window aggregations
-│   ├── model_adapter.py       # Wrapper for external ML libraries
+│   ├── model_adapter.py       # Protocol for model wrappers (not used at runtime)
+│   ├── model_registry.py      # Loads pre-trained artifacts once; status for /health/ready
 │   └── prediction_engine.py   # Prediction inference orchestrator
 │
 ├── adapters/                # External integration anti-corruption layer
@@ -64,7 +65,8 @@ app/
 ├── utils/                   # Pure helper functions (no I/O)
 │   └── datetime.py          # UTC timestamp helpers
 │
-└── main.py                  # App factory, router registration, health endpoint
+├── workers/ingestion_worker.py  # Dedicated ingestion process (lease-guarded, AUDIT-009)
+└── main.py                  # App factory, router registration, lifespan (models, embedded ingestion)
 ```
 
 ---
@@ -298,3 +300,11 @@ AI Traffic Report
 
 **Design Constraint:** \InsightService\ consumes downstream domain intelligence (Analytics/Prediction/Alert/Route) and does **not** mutate those domains. The AI report is strictly an aggregation read-layer.
 
+## Phase 1–2 additions (2026-11)
+
+- **Ingestion ownership:** a database lease (`background_job_leases`) guarantees one ingesting process; ticks are fenced. See `docs/deployment.md` §15.
+- **Alerts:** one evaluator (`services/alert_evaluator.py`) for simulated and manual readings, a per-segment PostgreSQL advisory lock, and a partial unique index on active system congestion alerts.
+- **Notifications:** unique per `(recipient, event_key)`; created, escalated and updated events each notify once.
+- **Auth:** `users.token_version` plus a `tv` JWT claim for revocation; PyJWT replaces python-jose; database-backed rate limiting (`rate_limit_buckets`).
+- **Forecasting:** readings resampled to 12 × 5-minute steps; congestion derived from speed / limit; tree-agreement confidence; models loaded once at startup and reported by readiness.
+- **Generated reference:** `docs/API_ENDPOINTS.md` is generated from the routes (`scripts/generate_api_reference.py`).

@@ -39,7 +39,7 @@ export class ErrorBoundary extends Component<Props, State> {
   public render() {
     if (this.state.hasError) {
       return (
-        <div className="flex flex-col items-center justify-center h-full min-h-[300px] p-6 text-center bg-slate-900 border border-slate-800 rounded-xl m-4">
+        <div className="flex flex-col items-center justify-center h-full min-h-[300px] p-6 text-center bg-slate-900 border border-slate-800 rounded-lg m-4">
           <div className="w-12 h-12 rounded-full bg-red-900/30 border border-red-500/30 flex items-center justify-center mb-4">
             <AlertTriangle className="w-6 h-6 text-red-400" />
           </div>
@@ -52,7 +52,7 @@ export class ErrorBoundary extends Component<Props, State> {
           <div className="flex items-center gap-3">
             <button
               onClick={this.handleReset}
-              className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-200 bg-slate-800 hover:bg-slate-700 rounded-lg transition-colors border border-slate-700"
+              className="btn btn-secondary"
             >
               <RefreshCw className="w-4 h-4" />
               Try Again

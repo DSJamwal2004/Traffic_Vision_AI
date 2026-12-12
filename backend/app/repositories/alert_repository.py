@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Sequence
 from datetime import UTC, datetime
 
-from sqlalchemy import select, func
+from sqlalchemy import case, select, func, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.logging import get_logger
@@ -39,7 +39,27 @@ class AlertRepository:
         skip: int = 0,
         limit: int = 100,
     ) -> Sequence[Alert]:
-        query = select(Alert).where(Alert.deleted_at.is_(None))
+        query = self._filtered(select(Alert), segment_id, status, severity, alert_type)
+        # id is a tie-breaker so pages are stable when created_at values are equal (AUDIT-018).
+        query = query.order_by(Alert.created_at.desc(), Alert.id.desc()).offset(skip).limit(limit)
+        result = await self._db.execute(query)
+        return result.scalars().all()
+
+    async def count_all(
+        self,
+        *,
+        segment_id: uuid.UUID | None = None,
+        status: AlertStatus | None = None,
+        severity: AlertSeverity | None = None,
+        alert_type: AlertType | None = None,
+    ) -> int:
+        """Total number of alerts matching the same filters as get_all (for pagination)."""
+        query = self._filtered(select(func.count()).select_from(Alert), segment_id, status, severity, alert_type)
+        return (await self._db.execute(query)).scalar_one()
+
+    @staticmethod
+    def _filtered(query, segment_id, status, severity, alert_type):  # noqa: ANN001, ANN205
+        query = query.where(Alert.deleted_at.is_(None))
         if segment_id is not None:
             query = query.where(Alert.segment_id == segment_id)
         if status is not None:
@@ -48,10 +68,21 @@ class AlertRepository:
             query = query.where(Alert.severity == severity)
         if alert_type is not None:
             query = query.where(Alert.alert_type == alert_type)
-            
-        query = query.order_by(Alert.created_at.desc()).offset(skip).limit(limit)
-        result = await self._db.execute(query)
-        return result.scalars().all()
+        return query
+
+    async def get_active_segment_severities(
+        self, severities: Sequence[AlertSeverity]
+    ) -> list[tuple[uuid.UUID, AlertSeverity]]:
+        """(segment_id, severity) of every ACTIVE, non-deleted alert with one of the
+        given severities. Unpaginated on purpose: used for whole-network ranking."""
+        result = await self._db.execute(
+            select(Alert.segment_id, Alert.severity).where(
+                Alert.status == AlertStatus.ACTIVE,
+                Alert.deleted_at.is_(None),
+                Alert.severity.in_(list(severities)),
+            )
+        )
+        return [(row[0], row[1]) for row in result.all()]
 
     async def get_active_count(self) -> int:
         result = await self._db.execute(
@@ -88,10 +119,34 @@ class AlertRepository:
             counts[row.severity] = row.cnt
         return counts
 
+    async def lock_segment_for_alert_evaluation(self, segment_id: uuid.UUID) -> None:
+        """
+        Serialize alert evaluation per segment for the rest of the transaction
+        (PostgreSQL transaction-scoped advisory lock). Prevents two concurrent
+        evaluations (ingestion tick + manual POST) from both creating an alert.
+        SQLite serializes writers already, so this is a no-op there.
+        """
+        if self._db.bind.dialect.name != "postgresql":
+            return
+        await self._db.execute(
+            text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))"),
+            {"key": f"alert-eval:{segment_id}"},
+        )
+
     async def get_active_for_segment_and_type(
-        self, segment_id: uuid.UUID, alert_type: AlertType, for_update: bool = False
+        self,
+        segment_id: uuid.UUID,
+        alert_type: AlertType,
+        for_update: bool = False,
+        prefer_system: bool = False,
     ) -> Alert | None:
-        """Fetch the active alert for a segment and type, optionally locking the row."""
+        """
+        Fetch the active alert for a segment and type, optionally locking the row.
+
+        prefer_system: return the system-generated alert (created_by IS NULL)
+        when one exists, even if an operator created a newer alert of the same
+        type; the automated evaluator must manage its own alert (AUDIT-010).
+        """
         query = select(Alert).where(
             Alert.segment_id == segment_id,
             Alert.alert_type == alert_type,
@@ -99,11 +154,17 @@ class AlertRepository:
             Alert.deleted_at.is_(None)
         )
         
+        # Newest first and LIMIT 1: tolerate legacy duplicate active rows
+        # (e.g. from pre-AUDIT-009 double ingestion) instead of raising.
+        order = [Alert.created_at.desc(), Alert.id.desc()]
+        if prefer_system:
+            order.insert(0, case((Alert.created_by.is_(None), 0), else_=1))
+        query = query.order_by(*order).limit(1)
         if for_update and self._db.bind.dialect.name != "sqlite":
             query = query.with_for_update()
-            
+
         result = await self._db.execute(query)
-        return result.scalar_one_or_none()
+        return result.scalars().first()
 
     async def create(
         self,

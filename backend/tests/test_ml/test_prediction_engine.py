@@ -130,6 +130,21 @@ class TestPredictionEnginePredict:
                 speed_limit_kmh=60,
             )
 
+    def test_unsupported_horizon_is_rejected_not_snapped(self) -> None:
+        from app.ml.prediction_engine import InvalidForecastHorizonError
+
+        with pytest.raises(InvalidForecastHorizonError):
+            self.engine.predict(
+                target_hour=9,
+                target_day_of_week=0,
+                latest_vehicle_count=50.0,
+                latest_speed_kmh=40.0,
+                latest_occupancy=0.4,
+                latest_congestion_value="MODERATE",
+                speed_limit_kmh=60,
+                horizon_minutes=20,
+            )
+
     def test_confidence_in_range(self) -> None:
         result = self.engine.predict(
             target_hour=12,

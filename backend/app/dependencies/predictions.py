@@ -29,7 +29,7 @@ def get_forecast_service(db: AsyncSession = Depends(get_db)) -> PredictionServic
     Dependency provider for PredictionService with ReadingRepository wired in.
 
     Used by the forecast endpoint (POST /predictions/segment/{id}/forecast)
-    which requires access to historical readings for ML training.
+    which reads recent readings for model inference.
     """
     return PredictionService(
         PredictionRepository(db),

@@ -145,7 +145,18 @@ class SegmentService:
             
         update_fields["updated_at"] = datetime.now(UTC)
 
+        coordinate_fields = ("start_latitude", "start_longitude", "end_latitude", "end_longitude")
+        if any(f in update_fields and update_fields[f] != getattr(segment, f) for f in coordinate_fields):
+            # The calibrated query point and measured free-flow speed describe the
+            # old location; drop them so the next calibration starts fresh.
+            update_fields["probe_latitude"] = None
+            update_fields["probe_longitude"] = None
+            update_fields["free_flow_speed_kmh"] = None
+        length_changed = "length_km" in update_fields and update_fields["length_km"] != segment.length_km
+
         updated = await self.segment_repo.update(segment, **update_fields)
+        if length_changed:
+            await self.segment_repo.recalculate_route_distances(updated.id)
         return updated
 
     async def delete_segment(self, segment_id: uuid.UUID) -> None:

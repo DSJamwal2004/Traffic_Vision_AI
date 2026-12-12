@@ -57,6 +57,13 @@ class TrafficSegment(Base):
 
     length_km: Mapped[float] = mapped_column(Float, nullable=False)
     speed_limit_kmh: Mapped[int] = mapped_column(Integer, nullable=False)
+    # Uncongested speed measured by a live traffic provider (migration 0017).
+    # NULL for simulated/manual data; see reference_speed_kmh.
+    free_flow_speed_kmh: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    # A point on the actual road for live-traffic queries (migration 0018), set by
+    # scripts/calibrate_probe_points.py. NULL: the straight-line midpoint is used.
+    probe_latitude: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
+    probe_longitude: Mapped[float | None] = mapped_column(Float, nullable=True, default=None)
 
     camera_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
@@ -86,6 +93,33 @@ class TrafficSegment(Base):
         nullable=True,
         default=None,
     )
+
+    @property
+    def reference_speed_kmh(self) -> float:
+        """
+        The speed this road normally flows at, used to judge congestion and to
+        scale forecasts: the measured free-flow speed when a live provider
+        supplies one, otherwise the posted limit. Urban free-flow speeds are
+        often well below the limit, so using the limit there would label
+        empty roads as congested.
+        """
+        if self.free_flow_speed_kmh and self.free_flow_speed_kmh > 0:
+            return float(self.free_flow_speed_kmh)
+        return float(self.speed_limit_kmh)
+
+    @property
+    def midpoint(self) -> tuple[float, float]:
+        return (
+            (self.start_latitude + self.end_latitude) / 2,
+            (self.start_longitude + self.end_longitude) / 2,
+        )
+
+    @property
+    def query_point(self) -> tuple[float, float]:
+        """Where live traffic providers sample this road: the calibrated point, else the midpoint."""
+        if self.probe_latitude is not None and self.probe_longitude is not None:
+            return (self.probe_latitude, self.probe_longitude)
+        return self.midpoint
 
     def __repr__(self) -> str:
         return (

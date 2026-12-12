@@ -8,7 +8,8 @@ import { Link } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 
 export function ActiveAlertsPanel() {
-  const { data, isLoading, isError, refetch } = useAlerts();
+  // Server-side ACTIVE filter: the panel must not depend on the first page of all alerts (AUDIT-018).
+  const { data, isLoading, isError, refetch } = useAlerts(null, { status: 'ACTIVE', limit: 5 });
   const { role } = useAuth();
   const canManageAlerts = role === 'ADMIN' || role === 'TRAFFIC_CONTROLLER';
 

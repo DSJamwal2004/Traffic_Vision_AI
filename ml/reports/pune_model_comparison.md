@@ -16,6 +16,9 @@ Tree-based gradient boosting (**HistGradientBoostingRegressor**) and **RandomFor
 
 ## 2. Test Set Benchmark Results
 
+
+> **Units:** the Pune targets are aggregated *detection intensity* values from the source dataset, not vehicle counts. MAE/RMSE here are on that scale and cannot be compared with the PeMS08 vehicle-count metrics (AUDIT-026). These Pune models are not packaged or served by the backend.
+
 | Target | Horizon | Model | Test MAE | Test RMSE | Test $R^2$ | True Test WAPE | Train Time |
 | :--- | :---: | :--- | :---: | :---: | :---: | :---: | :---: |
 | **`target_total_flow_h15`** | 15m | **HistGradientBoosting** | **464,801.08** | **1,571,730.56** | **0.9586** | **9.44%** | 0.28s |

@@ -6,53 +6,37 @@
 
 ---
 
+
+> The complete, always-current list of endpoints, access rules, parameters and schemas is generated from the code in [`API_ENDPOINTS.md`](API_ENDPOINTS.md). This document explains behaviour and gives examples.
+
 ## Health & Readiness Probes
 
+All three are public (no token).
+
 ### `GET /api/v1/health`
-
-Returns general application metadata and status. No authentication required.
-
-**Response 200**
-```json
-{
-  "status": "healthy",
-  "service": "TrafficVision AI",
-  "version": "1.4.0",
-  "environment": "development",
-  "timestamp": "2026-08-26T19:00:00+00:00"
-}
-```
+Service metadata: `{"status": "healthy", "service": "...", "version": "...", "environment": "...", "timestamp": "..."}`.
 
 ### `GET /api/v1/health/live`
-
-Lightweight process liveness check for container orchestrators (Kubernetes, Docker). Returns 200 as long as the FastAPI process is responsive. No authentication required.
-
-**Response 200**
-```json
-{
-  "status": "live",
-  "service": "TrafficVision AI"
-}
-```
+Process liveness. Always `200 {"status": "alive", "timestamp": "..."}` while the process runs.
 
 ### `GET /api/v1/health/ready`
+Readiness: database connectivity plus ML model status.
 
-Database readiness probe. Executes a lightweight `SELECT 1` against PostgreSQL to confirm database connectivity. No authentication required.
-
-**Response 200 — Database Connected**
+**200**
 ```json
 {
   "status": "ready",
-  "database": "connected"
+  "database": "connected",
+  "models": {"loaded": true, "horizons": [15, 30, 60], "artifacts": ["speed_model_h15_v1", "..."],
+             "training_datasets": ["pems08_canonical"], "congestion_source": "speed/limit ratio (AUDIT-007)"},
+  "ingestion": {"enabled": true, "owner_active": true},
+  "service": "TrafficVision AI",
+  "timestamp": "2026-11-30T10:00:00+00:00"
 }
 ```
+**503** `{"status": "unready", "database": "disconnected" | "connected", ...}` when the database is unreachable, or when models are required (`ML_MODELS_REQUIRED`, default true in production) but not loaded.
 
-**Response 503 — Database Disconnected / Unreachable**
-```json
-{
-  "detail": "Database unavailable"
-}
-```
+`ingestion` is informational and never affects readiness: `{"enabled": false}` when this deployment has ingestion off; otherwise `owner_active` says whether some process (this instance, another one or the dedicated worker) holds an unexpired ingestion lease — `null` if that could not be determined. Owner identities are not exposed.
 
 ---
 
@@ -75,7 +59,7 @@ Register a new user account.
 |-------|------|-------|
 | `full_name` | string | 2–255 characters, required |
 | `email` | string | Valid email format, unique, required |
-| `password` | string | 8–128 chars, must contain letter + digit |
+| `password` | string | 8–128 chars, letter + digit, at most 72 bytes UTF-8 (bcrypt limit; longer passwords are rejected, never truncated) |
 
 **Response 201 — Created**
 ```json
@@ -97,6 +81,7 @@ Register a new user account.
 |--------|-----------|-------|
 | 409 | `CONFLICT` | Email already registered |
 | 422 | `VALIDATION_ERROR` | Invalid/missing fields |
+| 429 | `RATE_LIMITED` | Too many registrations from this client IP; see `Retry-After` |
 
 ---
 
@@ -136,9 +121,10 @@ Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 
 | Status | error_code | Cause |
 |--------|-----------|-------|
-| 401 | `UNAUTHORIZED` | Wrong email or password |
+| 401 | `UNAUTHORIZED` | Wrong email or password (same message for unknown emails) |
 | 403 | `ACCOUNT_INACTIVE` | Account has been deactivated |
 | 422 | `VALIDATION_ERROR` | Invalid request format |
+| 429 | `RATE_LIMITED` | Too many attempts from this client IP, or too many failed logins for this email (from this IP, or in total). Honour `Retry-After` (seconds; readable cross-origin). |
 
 ---
 
@@ -211,334 +197,150 @@ Content-Type: application/json
 ```json
 {
   "full_name": "Jane Smith",
-  "password": "NewStr0ng1Pass"
+  "password": "NewStr0ng1Pass",
+  "current_password": "OldStr0ng1Pass"
 }
 ```
 
 | Field | Type | Rules |
 |-------|------|-------|
 | `full_name` | string \| null | 2–255 characters |
-| `password` | string \| null | 8–128 chars, letter + digit |
+| `password` | string \| null | 8–128 chars, letter + digit, **at most 72 bytes UTF-8** |
+| `current_password` | string \| null | **Required when `password` is set** |
 
-**Response 200 — OK** — Returns the updated profile (same shape as `GET /users/me`)
+**Response 200 — OK** — Returns the updated profile (same shape as `GET /users/me`). After a password change **every existing token is revoked, including the one used for this request**: the client must sign in again.
 
 **Error Responses**
 
 | Status | error_code | Cause |
 |--------|-----------|-------|
-| 401 | `UNAUTHORIZED` | Invalid/expired token |
-| 422 | `VALIDATION_ERROR` | Field validation failure |
+| 400 | `INVALID_CURRENT_PASSWORD` | `current_password` is wrong (session stays valid) |
+| 401 | `UNAUTHORIZED` | Invalid/expired/revoked token |
+| 422 | `VALIDATION_ERROR` | Field validation failure (incl. missing `current_password`) |
+| 429 | `RATE_LIMITED` | Too many wrong current-password attempts; see `Retry-After` |
 
 ---
+
+### ADMIN user management
+
+All endpoints below require the `ADMIN` role (`403 FORBIDDEN` for `TRAFFIC_CONTROLLER` and `PUBLIC_USER`). Responses use the `UserRead` shape from `/users/me`; password hashes are never returned. The first ADMIN is created with `backend/scripts/create_admin.py` (see `docs/deployment.md`).
+
+#### `GET /api/v1/users`
+List users ordered by creation time.
+
+| Query | Type | Default | Notes |
+|---|---|---|---|
+| `skip` | int ≥ 0 | 0 | Offset |
+| `limit` | int 1–200 | 50 | Page size |
+| `role` | `ADMIN` \| `TRAFFIC_CONTROLLER` \| `PUBLIC_USER` | — | Optional filter |
+| `is_active` | bool | — | Optional filter |
+
+#### `GET /api/v1/users/{user_id}`
+Return one user. `404 NOT_FOUND` if it does not exist; `422` for a malformed UUID.
+
+#### `PATCH /api/v1/users/{user_id}/role`
+```json
+{ "role": "TRAFFIC_CONTROLLER" }
+```
+Changes the user's role. Unknown roles or extra fields → `422`. Demoting the **last active ADMIN** → `409 LAST_ACTIVE_ADMIN`.
+
+#### `PATCH /api/v1/users/{user_id}/status`
+```json
+{ "is_active": false }
+```
+Deactivates (or reactivates) an account. Deactivated users are rejected on their next request (`403 ACCOUNT_INACTIVE`), including with previously issued tokens. Deactivating the **last active ADMIN** → `409 LAST_ACTIVE_ADMIN`.
+
+Public registration (`POST /auth/register`) always creates `PUBLIC_USER`; any `role` field in the body is ignored.
 
 ---
 
 ## Traffic Cameras
 
-> API endpoints for managing IoT traffic camera units.
+Field-level schemas: see `API_ENDPOINTS.md` (generated).
 
 ### `GET /api/v1/cameras`
+Any signed-in user. Query: `status`, `skip`, `limit`.
 
-List traffic cameras with optional filtering. Accessible by any authenticated user.
-
-**Headers**
-```
-Authorization: Bearer <access_token>
-```
-
-**Query Parameters**
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `status` | string | Filter by `ACTIVE`, `OFFLINE`, or `MAINTENANCE` |
-| `skip` | int | Pagination offset (default: 0) |
-| `limit` | int | Pagination limit (default: 100, max: 500) |
-
-**Response 200 — OK**
-```json
-[
-  {
-    "id": "550e8400-e29b-41d4-a716-446655440000",
-    "name": "I-95 North Mile 42",
-    "latitude": 40.7128,
-    "longitude": -74.0060,
-    "status": "ACTIVE",
-    "created_at": "2025-01-15T10:30:00+00:00",
-    "updated_at": "2025-01-15T10:30:00+00:00"
-  }
-]
-```
-
----
-
-### `POST /api/v1/cameras`
-
-Register a new traffic camera. Requires `ADMIN` role.
-
-**Headers**
-```
-Authorization: Bearer <access_token>
-```
-
-**Request Body**
+### `POST /api/v1/cameras` (ADMIN)
 ```json
 {
-  "name": "I-95 North Mile 42",
-  "latitude": 40.7128,
-  "longitude": -74.0060,
-  "status": "ACTIVE"
+  "name": "Baner Junction Cam 1",
+  "location_name": "Baner Road / Pashan Link",
+  "latitude": 18.559,
+  "longitude": 73.789,
+  "status": "ACTIVE",
+  "description": "optional",
+  "installed_at": "2026-01-10T00:00:00Z"
 }
 ```
+`name`, `location_name`, `latitude`, `longitude` are required. `status` is one of `ACTIVE`, `INACTIVE`, `MAINTENANCE`, `OFFLINE`.
 
-**Response 201 — Created**
-Returns the created camera object.
+### `GET /api/v1/cameras/{camera_id}`, `PUT /api/v1/cameras/{camera_id}` (ADMIN)
+`PUT` accepts any subset of the create fields.
 
----
-
-### `GET /api/v1/cameras/{camera_id}`
-
-Get a specific camera by ID. Accessible by any authenticated user.
-
-**Response 200 — OK**
-Returns the camera object.
-
-**Error Responses**
-- `404 Not Found`: Camera does not exist or was soft-deleted.
-
----
-
-### `PUT /api/v1/cameras/{camera_id}`
-
-Update a specific camera. Requires `ADMIN` role. All fields are optional.
-
-**Request Body**
-```json
-{
-  "status": "MAINTENANCE"
-}
-```
-
-**Response 200 — OK**
-Returns the updated camera object.
-
----
-
-### `DELETE /api/v1/cameras/{camera_id}`
-
-Soft-delete a specific camera. Requires `ADMIN` role.
-
-**Response 204 — No Content**
-Successfully deleted.
-
-**Error Responses**
-- `400 Bad Request`: Camera cannot be deleted because it is still linked to active Traffic Segments.
+### `DELETE /api/v1/cameras/{camera_id}` (ADMIN)
+`204`. **409 `CAMERA_IN_USE`** while any non-deleted segment references the camera. `404 CAMERA_NOT_FOUND`.
 
 ---
 
 ## Traffic Segments
 
-> API endpoints for managing logical road segments spanning between cameras.
-
 ### `GET /api/v1/segments`
+Any signed-in user. Query: `status`, `skip`, `limit` (max 500).
 
-List traffic segments. Accessible by any authenticated user.
-
-**Query Parameters**
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `status` | string | Filter by `ACTIVE`, `CONSTRUCTION`, or `CLOSED` |
-| `camera_id` | UUID | Filter segments linked to a specific camera |
-| `skip` | int | Pagination offset (default: 0) |
-| `limit` | int | Pagination limit (default: 100) |
-
-**Response 200 — OK**
-```json
-[
-  {
-    "id": "660e8400-e29b-41d4-a716-446655440001",
-    "camera_id": "550e8400-e29b-41d4-a716-446655440000",
-    "name": "I-95 Northbound Segment 42-43",
-    "start_latitude": 40.7128,
-    "start_longitude": -74.0060,
-    "end_latitude": 40.7150,
-    "end_longitude": -74.0080,
-    "status": "ACTIVE",
-    "created_at": "2025-01-15T10:30:00+00:00",
-    "updated_at": "2025-01-15T10:30:00+00:00"
-  }
-]
-```
-
----
-
-### `POST /api/v1/segments`
-
-Create a new traffic segment. Requires `ADMIN` role.
-
-**Request Body**
-Must contain all fields shown in the segment response above, excluding `id`, `created_at`, and `updated_at`.
-
-**Response 201 — Created**
-Returns the created segment.
-
----
-
-### `GET /api/v1/segments/{segment_id}`
-
-Get a specific segment. Accessible by any authenticated user.
-
-**Response 200 — OK**
+### `POST /api/v1/segments` (ADMIN)
 ```json
 {
-  "id": "660e8400-e29b-41d4-a716-446655440001",
-  "camera_id": "550e8400-e29b-41d4-a716-446655440000",
-  "name": "I-95 Northbound Segment 42-43",
-  "start_latitude": 40.7128,
-  "start_longitude": -74.0060,
-  "end_latitude": 40.7150,
-  "end_longitude": -74.0080,
-  "status": "ACTIVE",
-  "created_at": "2025-01-15T10:30:00+00:00",
-  "updated_at": "2025-01-15T10:30:00+00:00"
+  "name": "Hinjewadi Ph3 to Megapolis",
+  "start_point": "Hinjewadi Phase 3",
+  "end_point": "Megapolis Circle",
+  "start_latitude": 18.588, "start_longitude": 73.689,
+  "end_latitude": 18.592, "end_longitude": 73.707,
+  "length_km": 2.4,
+  "speed_limit_kmh": 60,
+  "camera_id": null,
+  "status": "ACTIVE"
 }
 ```
+All fields except `camera_id` and `status` are required. `status`: `ACTIVE`, `INACTIVE`, `UNDER_MAINTENANCE`, `CLOSED`.
 
-**Error Responses**
-- `404 Not Found`: Segment does not exist or was soft-deleted.
+### `GET /api/v1/segments/{segment_id}`, `PUT /api/v1/segments/{segment_id}` (ADMIN)
+`PUT` accepts any subset of the create fields.
 
----
-
-### `PUT /api/v1/segments/{segment_id}`
-
-Update a segment. Requires `ADMIN` role.
-
-**Request Body**
-All fields are optional.
-```json
-{
-  "status": "CONSTRUCTION"
-}
-```
-
-**Response 200 — OK**
-Returns the updated segment object.
-
-**Error Responses**
-- `404 Not Found`: Segment does not exist or was soft-deleted.
-
----
-
-### `DELETE /api/v1/segments/{segment_id}`
-
-Soft-delete a segment. Requires `ADMIN` role.
-
-**Response 204 — No Content**
-Successfully deleted.
-
-**Error Responses**
-- `404 Not Found`: Segment does not exist or was already soft-deleted.
-
----
+### `DELETE /api/v1/segments/{segment_id}` (ADMIN)
+Soft delete. **400 `SEGMENT_HAS_ACTIVE_ALERTS`** while the segment has active alerts.
 
 ### `GET /api/v1/segments/{segment_id}/latest-reading`
-
-Retrieve the most recent traffic reading for a specific segment. Accessible by any authenticated user.
-
-**Response 200 — OK**
-```json
-{
-  "id": 1,
-  "segment_id": "660e8400-e29b-41d4-a716-446655440001",
-  "vehicle_count": 45,
-  "avg_speed_kmh": 65.5,
-  "congestion_level": "MODERATE",
-  "confidence_score": 95.0,
-  "recorded_at": "2025-01-15T10:35:00+00:00",
-  "created_at": "2025-01-15T10:35:05+00:00"
-}
-```
-*(Returns `null` if no readings exist).*
+Most recent reading of the segment (same shape as a reading below); `404` if none.
 
 ---
 
 ## Traffic Readings
 
-> API endpoints for high-throughput time-series traffic data.
-
 ### `GET /api/v1/readings`
+Any signed-in user. Query: `segment_id`, `from_dt`, `to_dt`, `skip`, `limit` (max 1000). `from_dt >= to_dt` → **422 `INVALID_DATE_RANGE`**.
 
-List historical traffic readings. Accessible by any authenticated user.
-
-**Query Parameters**
-| Parameter | Type | Description |
-|-----------|------|-------------|
-| `segment_id` | UUID | Filter readings for a specific segment |
-| `from_dt` | datetime | Return readings recorded after this time |
-| `to_dt` | datetime | Return readings recorded before this time |
-| `congestion_level` | string | Filter by congestion level |
-
-**Response 200 — OK**
-```json
-[
-  {
-    "id": 1,
-    "segment_id": "660e8400-e29b-41d4-a716-446655440001",
-    "vehicle_count": 45,
-    "avg_speed_kmh": 65.5,
-    "congestion_level": "MODERATE",
-    "confidence_score": 95.0,
-    "recorded_at": "2025-01-15T10:35:00+00:00",
-    "created_at": "2025-01-15T10:35:05+00:00"
-  }
-]
-```
-
----
-
-### `POST /api/v1/readings`
-
-Submit a new traffic reading. Requires `ADMIN` or `TRAFFIC_CONTROLLER` role.
-
-**Request Body**
+### `POST /api/v1/readings` (ADMIN, TRAFFIC_CONTROLLER)
 ```json
 {
   "segment_id": "660e8400-e29b-41d4-a716-446655440001",
-  "vehicle_count": 45,
-  "avg_speed_kmh": 65.5,
-  "congestion_level": "MODERATE",
-  "confidence_score": 95.0,
-  "recorded_at": "2025-01-15T10:35:00+00:00"
+  "vehicle_count": 180,
+  "average_speed_kmh": 22.5,
+  "congestion_level": "HEAVY",
+  "occupancy_percent": 41.0,
+  "recorded_at": "2026-11-30T10:15:00Z"
 }
 ```
+`occupancy_percent` is optional. A `recorded_at` in the future → **422 `INVALID_READING_TIME`**. A reading for the same segment at exactly the same instant (any UTC offset; e.g. a client retry) → **409 `DUPLICATE_READING`**. `recorded_at` is stored and returned in UTC.
 
-**Response 201 — Created**
-Returns the persisted reading object.
+Manually submitted readings keep the `congestion_level` the client sends (an operator observation). Simulated readings, the demo seed and forecasts derive the level from speed / speed limit (`FREE_FLOW` > 80 %, `LIGHT` > 60 %, `MODERATE` > 40 %, `HEAVY` > 20 %, else `STANDSTILL`).
 
-**Error Responses**
-- `422 Unprocessable Entity`: Raised if `recorded_at` is a future date.
-- `404 Not Found`: Raised if `segment_id` does not refer to a valid, active segment.
+A reading drives live alerts through the same rules as simulated ingestion (HEAVY → HIGH, STANDSTILL → CRITICAL, recovery auto-resolves system alerts), but only if it is the newest reading for its segment and no older than `ALERT_EVALUATION_MAX_READING_AGE_MINUTES` (default 60). Older back-filled readings are stored without changing live alerts.
 
----
+**201** returns the stored reading: the fields above plus `id` and `created_at`.
 
 ### `GET /api/v1/readings/{reading_id}`
-
-Get a specific traffic reading by its BIGSERIAL ID. Accessible by any authenticated user.
-
-**Response 200 — OK**
-```json
-{
-  "id": 1,
-  "segment_id": "660e8400-e29b-41d4-a716-446655440001",
-  "vehicle_count": 45,
-  "avg_speed_kmh": 65.5,
-  "congestion_level": "MODERATE",
-  "confidence_score": 95.0,
-  "recorded_at": "2025-01-15T10:35:00+00:00",
-  "created_at": "2025-01-15T10:35:05+00:00"
-}
-```
-
-**Error Responses**
-- `404 Not Found`: Reading does not exist.
+`404 READING_NOT_FOUND` if absent.
 
 ---
 
@@ -558,7 +360,14 @@ List traffic alerts. Accessible by any authenticated user.
 | `severity` | string | Filter by `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL` |
 | `alert_type` | string | Filter by alert category (`CONGESTION`, `ACCIDENT`, etc) |
 | `skip` | int | Pagination offset (default: 0) |
-| `limit` | int | Pagination limit (default: 100) |
+| `limit` | int | Pagination limit (default: 100, max 500) |
+
+Results are ordered newest first (`created_at`, then `id`, so pages are stable). Filtering happens on the server; clients should request `status=ACTIVE` rather than filtering a page locally.
+
+**Response headers**
+| Header | Description |
+|--------|-------------|
+| `X-Total-Count` | Number of alerts matching the filters, ignoring `skip`/`limit` (exposed to browsers via CORS) |
 
 **Response 200 — OK**
 ```json
@@ -672,39 +481,28 @@ Successfully deleted.
 
 ### `POST /api/v1/predictions/segment/{segment_id}/forecast`
 
-Generate a traffic congestion forecast using the ML PredictionEngine. Requires `ADMIN` or `TRAFFIC_CONTROLLER` role.
+ADMIN, TRAFFIC_CONTROLLER. Runs the pre-trained models; nothing is trained at request time.
 
-**Request Body**
+**Request** `{"horizon_minutes": 15 | 30 | 60}` (default 60). Other values → **422 `UNSUPPORTED_FORECAST_HORIZON`**.
+
+**Data rule.** The segment's readings from the last ~75 minutes are resampled to twelve 5-minute steps ending at the newest reading (each reading goes to the nearest step). The newest reading must be at most `FORECAST_MAX_READING_AGE_MINUTES` (15) old; the newest and oldest steps must have data, and at most two interior steps may be empty (interpolated). Otherwise → **422 `INSUFFICIENT_READINGS`** with the reason. No prediction record is created in that case.
+
+**201** — a prediction:
 ```json
 {
-  "horizon_minutes": 60
+  "id": "...", "segment_id": "...", "status": "COMPLETED",
+  "horizon_minutes": 30, "prediction_for": "2026-11-30T10:45:00Z",
+  "predicted_congestion_level": "MODERATE", "predicted_vehicle_count": 210,
+  "predicted_avg_speed_kmh": 31.4, "confidence_score": 0.74,
+  "model_version": "rf-speed-h30-v1",
+  "requested_at": "2026-11-30T10:15:02Z", "completed_at": "2026-11-30T10:15:02Z"
 }
 ```
+- `predicted_congestion_level` is the predicted speed relative to the speed limit, the same rule at every horizon.
+- `confidence_score` is the agreement between the random forest's trees for this input (1 = all trees agree). It is **not** a calibrated probability.
+- The models were trained on the PeMS08 freeway dataset; treat urban forecasts as indicative.
 
-**Response 201 — Created**
-Returns the persisted prediction object with status `COMPLETED` (or `FAILED` if prediction encounters an error).
-```json
-{
-  "id": "880e8400-e29b-41d4-a716-446655440003",
-  "segment_id": "660e8400-e29b-41d4-a716-446655440001",
-  "prediction_for": "2025-01-15T11:30:00+00:00",
-  "horizon_minutes": 60,
-  "model_version": "rf-v2-150-a1b2c3d4",
-  "status": "COMPLETED",
-  "predicted_congestion_level": "HEAVY",
-  "predicted_vehicle_count": 120,
-  "predicted_avg_speed_kmh": 35.5,
-  "confidence_score": 0.85,
-  "created_at": "2025-01-15T10:30:00+00:00",
-  "updated_at": "2025-01-15T10:30:00+00:00"
-}
-```
-
-**Error Responses**
-- `422 Unprocessable Entity`: Raised if there are insufficient historical readings (`INSUFFICIENT_READINGS`) to train the model, or invalid parameters.
-- `404 Not Found`: Segment does not exist.
-
----
+**Other errors:** `404 SEGMENT_NOT_FOUND`; **503 `FORECAST_UNAVAILABLE`** when the models are not loaded. An unexpected model error returns a `FAILED` prediction.
 
 ### `GET /api/v1/predictions`
 
@@ -853,494 +651,109 @@ Successfully deleted.
 ---
 
 
-## Module 6: Routes
+## Module 6 — Routes
+
+Any signed-in user may read; ADMIN manages routes. Field-level schemas: `API_ENDPOINTS.md`.
 
 ### `GET /api/v1/routes/compare`
-Compare multiple routes and get a recommendation based on estimated travel time and congestion. Accessible by any authenticated user.
-
-**Query Parameters**
-- `route_ids` (string, required): Comma-separated list of route UUIDs to compare.
-
-**Response 200 — OK**
-```json
-{
-  "recommended_route_id": "770e8400-e29b-41d4-a716-446655440001",
-  "routes": [
-    {
-      "route_id": "770e8400-e29b-41d4-a716-446655440001",
-      "estimated_travel_minutes": 25.5,
-      "worst_congestion_level": "MODERATE",
-      "is_recommended": true
-    }
-  ]
-}
-```
-
-**Error Responses**
-- `422 Unprocessable Entity`: No viable route could be evaluated (`NO_VIABLE_ROUTE`).
-
----
+Query: repeated `route_ids` (1–10), e.g. `?route_ids=<uuid>&route_ids=<uuid>`; 11 or more → 422.
+Response: `{"recommended_route_id": "...", "routes": [{"route_id", "route_name", "origin_name", "destination_name", "total_distance_km", "estimated_travel_minutes", "worst_congestion_level", "segments_with_readings", "segment_count", "rank", "is_recommended", "recommendation_reason"}]}`. Score = travel minutes + 5 min per congestion rank of the worst segment.
 
 ### `GET /api/v1/routes/{route_id}/estimate`
-Estimate traversal time for a route using current traffic readings or speed limits. Accessible by any authenticated user.
+`{"route_id", "route_name", "total_distance_km", "estimated_travel_minutes", "worst_congestion_level", "segments_with_readings", "segment_count", "segment_estimates": [{"segment_id", "segment_name", "length_km", "speed_used_kmh", "estimated_minutes", "data_source"}]}`.
+`data_source` is `reading` (latest live speed), `maps_provider` (free-flow time from the maps provider; only when `MAPS_ROUTING_ENABLED=true` and the segment has no reading) or `speed_limit`.
 
-**Response 200 — OK**
-```json
-{
-  "route_id": "770e8400-e29b-41d4-a716-446655440001",
-  "estimated_travel_minutes": 25.5,
-  "segment_count": 3,
-  "segments_with_readings": 2,
-  "worst_congestion_level": "MODERATE",
-  "segment_estimates": [
-    {
-      "segment_id": "660e8400-e29b-41d4-a716-446655440001",
-      "estimated_minutes": 10.5,
-      "speed_used_kmh": 45.2,
-      "data_source": "reading"
-    }
-  ]
-}
-```
-
-**Error Responses**
-- `404 Not Found`: Route does not exist or was soft-deleted.
-
----
-
-### `GET /api/v1/routes`
-List all routes (paginated, non-deleted). Accessible by any authenticated user.
-
-**Query Parameters**
-- `is_active` (boolean, optional): Filter by active status
-- `skip` (integer, default: 0)
-- `limit` (integer, default: 100)
-
-**Response 200 — OK**
-```json
-[
-  {
-    "id": "770e8400-e29b-41d4-a716-446655440001",
-    "name": "Downtown Commute",
-    "origin_name": "North Suburbs",
-    "destination_name": "City Center",
-    "total_distance_km": 15.5,
-    "is_active": true,
-    "created_at": "2025-01-15T10:30:00+00:00",
-    "updated_at": "2025-01-15T10:30:00+00:00"
-  }
-]
-```
-
----
-
-### `GET /api/v1/routes/{route_id}`
-Get detailed route information including its ordered segments. Accessible by any authenticated user.
-
-**Response 200 — OK**
-```json
-{
-  "id": "770e8400-e29b-41d4-a716-446655440001",
-  "name": "Downtown Commute",
-  "origin_name": "North Suburbs",
-  "destination_name": "City Center",
-  "total_distance_km": 15.5,
-  "is_active": true,
-  "segments": [
-    {
-      "id": "111e8400-e29b-41d4-a716-446655440001",
-      "route_id": "770e8400-e29b-41d4-a716-446655440001",
-      "segment_id": "660e8400-e29b-41d4-a716-446655440001",
-      "sequence_order": 1
-    }
-  ],
-  "created_at": "2025-01-15T10:30:00+00:00",
-  "updated_at": "2025-01-15T10:30:00+00:00"
-}
-```
-
-**Error Responses**
-- `404 Not Found`: Route does not exist or was soft-deleted.
-
----
+### `GET /api/v1/routes`, `GET /api/v1/routes/{route_id}`
+The detail includes `route_segments` (ordered by `sequence_order`).
 
 ### `GET /api/v1/routes/{route_id}/traffic`
-Get aggregated current traffic across all segments of a route. Accessible by any authenticated user.
+`{"route_id", "route_name", "worst_congestion_level", "segment_count", "segments_with_readings", "segment_traffic": [{"segment_id", "congestion_level", "vehicle_count", "average_speed_kmh", "recorded_at"}]}`.
 
-**Response 200 — OK**
-```json
-{
-  "route_id": "770e8400-e29b-41d4-a716-446655440001",
-  "total_segments": 3,
-  "segments_with_data": 3,
-  "worst_congestion_level": "HEAVY",
-  "average_speed_kmh": 45.2
-}
-```
+### `POST /api/v1/routes` (ADMIN)
+`{"name", "origin_name", "destination_name", "total_distance_km"}`. Once segments are added, `total_distance_km` follows the sum of the member segments' lengths.
 
-**Error Responses**
-- `404 Not Found`: Route does not exist or was soft-deleted.
+### `PUT /api/v1/routes/{route_id}` (ADMIN)
+Any subset of `name`, `origin_name`, `destination_name`, `total_distance_km`, `is_active`.
 
----
+### `POST /api/v1/routes/{route_id}/segments` (ADMIN)
+`{"segment_id": "...", "sequence_order": 1}`.
+- **409** if the `sequence_order` is taken or the segment is already in the route.
+- **422 `ROUTE_NOT_CONTIGUOUS`** when `ROUTE_CONTIGUITY_MAX_GAP_KM` is set and the segment does not connect to its neighbours.
 
-### `POST /api/v1/routes`
-Create a new route. Requires `ADMIN` role.
+### `DELETE /api/v1/routes/{route_id}/segments/{segment_id}` (ADMIN)
+Removes the traffic segment `segment_id` (not an association id) from the route. `404 SEGMENT_NOT_IN_ROUTE`.
 
-**Request Body**
-```json
-{
-  "name": "Downtown Commute",
-  "origin_name": "North Suburbs",
-  "destination_name": "City Center",
-  "total_distance_km": 15.5,
-  "is_active": true
-}
-```
-
-**Response 201 — Created**
-Returns the newly created route object.
+### `DELETE /api/v1/routes/{route_id}` (ADMIN)
+Soft delete.
 
 ---
 
-### `PUT /api/v1/routes/{route_id}`
-Update a route. Requires `ADMIN` role.
+## Module 7 — Analytics
 
-**Request Body**
-```json
-{
-  "name": "Downtown Commute Alternative",
-  "is_active": false
-}
-```
+Exact shapes: `API_ENDPOINTS.md`. Time-range endpoints validate the range (`ANALYTICS_RANGE_EXCEEDED`, `INVALID_DATE_RANGE`).
 
-**Response 200 — OK**
-Returns the updated route.
-
-**Error Responses**
-- `404 Not Found`: Route does not exist or was soft-deleted.
+| Endpoint | Access | Response |
+|---|---|---|
+| `GET /analytics/summary` | signed-in | `{total_segments, active_alerts, critical_alerts, congestion_distribution}` |
+| `GET /analytics/congestion-heatmap` | signed-in | `[{segment_id, congestion_level, vehicle_count, average_speed_kmh, recorded_at, start_latitude, start_longitude, end_latitude, end_longitude}]` (latest reading per segment) |
+| `GET /analytics/peak-hours` | signed-in | `[{hour, avg_vehicle_count, avg_speed_kmh}]` |
+| `GET /analytics/segments/{id}/history` | signed-in | `[{bucket_start, avg_vehicle_count, avg_speed_kmh, reading_count}]` |
+| `GET /analytics/segments/{id}/trends` | ADMIN, TRAFFIC_CONTROLLER | `{segment_id, hourly_trends: [{hour_of_day, current_avg_vehicle_count, prior_avg_vehicle_count, delta_percent, trend_direction}]}` (last 7 days vs prior 7, per UTC hour) |
+| `GET /analytics/predictions` | ADMIN, TRAFFIC_CONTROLLER | `{total_predictions, completed, failed, pending, completion_rate, predictions: [...]}` |
+| `GET /analytics/reports?from_dt&to_dt` | ADMIN, TRAFFIC_CONTROLLER | `{report_from, report_to, active_segment_count, active_alerts_by_severity, congestion_distribution, prediction_completion_rate, busiest_hour}` |
+| `GET /analytics/ai-report?from_dt&to_dt` | ADMIN, TRAFFIC_CONTROLLER | `{generated_at, report_from, report_to, active_segment_count, congestion_distribution, active_alerts_by_severity, total_predictions, prediction_completion_rate, trend_distribution, insights: [TrafficInsightRead]}` (top 10 segments by active CRITICAL/HIGH alerts, then current congestion) |
 
 ---
 
-### `POST /api/v1/routes/{route_id}/segments`
-Add a traffic segment to a route at a specific sequence order. Requires `ADMIN` role.
-
-**Request Body**
-```json
-{
-  "segment_id": "660e8400-e29b-41d4-a716-446655440001",
-  "sequence_order": 1
-}
-```
-
-**Response 201 — Created**
-Returns the `RouteSegment` association record.
-
-**Error Responses**
-- `404 Not Found`: Route or Segment does not exist.
-- `409 Conflict`: Sequence order is already taken in this route.
-
----
-
-### `DELETE /api/v1/routes/{route_id}/segments/{id}`
-Remove a segment from a route by its RouteSegment association ID. Requires `ADMIN` role.
-
-**Response 204 — No Content**
-
-**Error Responses**
-- `404 Not Found`: Route does not exist or Segment is not part of this route.
-
----
-
-### `DELETE /api/v1/routes/{route_id}`
-Soft-delete a route. Requires `ADMIN` role.
-
-**Response 204 — No Content**
-
-**Error Responses**
-- `404 Not Found`: Route does not exist or was already soft-deleted.
-
----
-
-## Module 7: Analytics
-
-### `GET /api/v1/analytics/summary`
-Get a system-wide snapshot. Accessible by any authenticated user.
-
-**Response 200 — OK**
-```json
-{
-  "total_active_segments": 150,
-  "total_active_cameras": 120,
-  "current_active_alerts": 5,
-  "overall_avg_speed_kmh": 55.4,
-  "timestamp": "2025-01-15T10:30:00+00:00"
-}
-```
-
----
-
-### `GET /api/v1/analytics/congestion-heatmap`
-Get all segments with their latest congestion levels and geographic endpoint coordinates. Accessible by any authenticated user.
-
-**Response 200 — OK**
-```json
-[
-  {
-    "segment_id": "660e8400-e29b-41d4-a716-446655440001",
-    "congestion_level": "MODERATE",
-    "recorded_at": "2025-01-15T10:30:00+00:00",
-    "start_latitude": 40.7128,
-    "start_longitude": -74.0060,
-    "end_latitude": 40.7150,
-    "end_longitude": -74.0080
-  }
-]
-```
-
----
-
-### `GET /api/v1/analytics/peak-hours`
-Get hourly vehicle count averages across all segments. Accessible by any authenticated user.
-
-**Query Parameters**
-- `from_dt` (datetime, optional)
-- `to_dt` (datetime, optional)
-
-**Response 200 — OK**
-```json
-[
-  {
-    "hour_of_day": 8,
-    "avg_vehicle_count": 450.5
-  },
-  {
-    "hour_of_day": 9,
-    "avg_vehicle_count": 510.2
-  }
-]
-```
-
-**Error Responses**
-- `422 Unprocessable Entity`: Invalid date range (e.g., from_dt after to_dt).
-
----
-
-### `GET /api/v1/analytics/segments/{segment_id}/history`
-Get historical readings for a segment aggregated by time buckets. Accessible by any authenticated user.
-
-**Query Parameters**
-- `bucket_minutes` (integer, default: 60)
-- `from_dt` (datetime, optional)
-- `to_dt` (datetime, optional)
-
-**Response 200 — OK**
-```json
-[
-  {
-    "time_bucket": "2025-01-15T08:00:00+00:00",
-    "avg_speed_kmh": 42.5,
-    "avg_vehicle_count": 120.0,
-    "max_congestion_level": "HEAVY"
-  }
-  }
-]
-```
-
-**Error Responses**
-- `404 Not Found`: Segment does not exist.
-- `422 Unprocessable Entity`: Invalid bucket_minutes (allowed: 5, 15, 30, 60) or invalid date range.
-
----
-
-### `GET /api/v1/analytics/segments/{segment_id}/trends`
-Get statistical trends for a specific segment. Requires `ADMIN` or `TRAFFIC_CONTROLLER` role.
-
-**Response 200 — OK**
-```json
-{
-  "segment_id": "660e8400-e29b-41d4-a716-446655440001",
-  "daily_avg_vehicles": 1500,
-  "daily_avg_speed_kmh": 45.5,
-  "most_common_congestion": "MODERATE",
-  "trend_direction": "INCREASING"
-}
-```
-
-**Error Responses**
-- `404 Not Found`: Segment does not exist.
-
----
-
-### `GET /api/v1/analytics/predictions`
-Get a prediction performance report. Requires `ADMIN` or `TRAFFIC_CONTROLLER` role.
-
-**Query Parameters**
-- `segment_id` (UUID, optional): Filter by segment.
-- `status` (string, optional): Filter by status (`PENDING`, `COMPLETED`, `FAILED`).
-- `skip` (integer, default: 0)
-- `limit` (integer, default: 100)
-
-**Response 200 — OK**
-```json
-{
-  "total_predictions": 150,
-  "completed": 140,
-  "failed": 5,
-  "pending": 5,
-  "completion_rate": 0.9333,
-  "predictions": [
-    {
-      "id": "880e8400-e29b-41d4-a716-446655440003",
-      "segment_id": "660e8400-e29b-41d4-a716-446655440001",
-      "status": "COMPLETED",
-      "model_version": "rf-v2-150-a1b2c3d4",
-      "prediction_for": "2025-01-15T11:30:00+00:00",
-      "horizon_minutes": 60,
-      "predicted_congestion_level": "HEAVY",
-      "predicted_vehicle_count": 120,
-      "predicted_avg_speed_kmh": 35.5,
-      "confidence_score": 0.85,
-      "requested_at": "2025-01-15T10:30:00+00:00",
-      "completed_at": "2025-01-15T10:30:05+00:00"
-    }
-  ]
-}
-```
-
----
-
-### `GET /api/v1/analytics/reports`
-Get a full analytics report combining multiple domains. Requires `ADMIN` or `TRAFFIC_CONTROLLER` role.
-
-**Query Parameters**
-- `from_dt` (datetime, required)
-- `to_dt` (datetime, required)
-
-**Response 200 — OK**
-```json
-{
-  "report_period": {
-    "start": "2025-01-14T00:00:00+00:00",
-    "end": "2025-01-15T00:00:00+00:00"
-  },
-  "total_alerts_resolved": 12,
-  "avg_alert_resolution_minutes": 45.5,
-  "most_congested_segment_id": "660e8400-e29b-41d4-a716-446655440001",
-  "overall_system_health_score": 92.5
-}
-```
-
-**Error Responses**
-- `422 Unprocessable Entity`: Date range exceeds maximum allowed days or is invalid.
-
----
-
-### `GET /api/v1/analytics/ai-report`
-Get a read-only aggregated operational intelligence report spanning multiple domains. Synthesizes a bounded list of top traffic insights across the system. Defaults to a trailing 24-hour window if dates are omitted. Requires `ADMIN` or `TRAFFIC_CONTROLLER` role.
-
-**Query Parameters**
-- `from_dt` (datetime, optional)
-- `to_dt` (datetime, optional)
-
-**Response 200 — OK**
-```json
-{
-  "report_period": {
-    "start": "2025-01-14T10:30:00+00:00",
-    "end": "2025-01-15T10:30:00+00:00"
-  },
-  "traffic_summary": { ... },
-  "alert_summary": { ... },
-  "prediction_summary": { ... },
-  "trend_distribution": { ... },
-  "top_insights": [
-    {
-       "segment_id": "660e8400-e29b-41d4-a716-446655440001",
-       "insight_type": "SEVERE_CONGESTION",
-       "risk_level": "CRITICAL",
-       "title": "Standstill detected",
-       ...
-    }
-  ]
-}
-```
-
----
-
-## Module 8: Notifications & Incidents
+## Module 8 — Notifications and Incidents
 
 ### `GET /api/v1/notifications/me`
-Retrieve notifications specifically belonging to the authenticated user. Accessible by any authenticated user.
+Signed-in user; only their own notifications. Query: `skip`, `limit` (1–200, default 100).
+Items: `{"id", "recipient_user_id", "alert_id", "title", "message", "status": "PENDING" | "SENT" | "FAILED", "read_at", "created_at", "updated_at"}`; `read_at` is null until read.
 
-**Query Parameters**
-- `status` (string, optional): Filter by `PENDING`, `SENT`, or `FAILED`.
-- `skip` (integer, default: 0)
-- `limit` (integer, default: 100)
-
-**Response 200 — OK**
-```json
-[
-  {
-    "id": "990e8400-e29b-41d4-a716-446655440005",
-    "recipient_user_id": "550e8400-e29b-41d4-a716-446655440000",
-    "alert_id": "770e8400-e29b-41d4-a716-446655440002",
-    "message": "Critical Alert: Severe Congestion",
-    "status": "SENT",
-    "is_read": false,
-    "created_at": "2025-01-15T10:30:00+00:00",
-    "updated_at": "2025-01-15T10:30:01+00:00"
-  }
-]
-```
-
----
+Notifications go to every active ADMIN and TRAFFIC_CONTROLLER when an alert is **created**, **escalated** (severity raised) or **updated** (incident report with changed content). Each distinct event notifies each recipient once; replays are no-ops (unique `(recipient, event_key)`).
 
 ### `PATCH /api/v1/notifications/{notification_id}/read`
-Mark a specific notification as read. Accessible by the owning user.
+Marks one of the caller's notifications as read; another user's notification → 404.
 
-**Response 200 — OK**
-Returns the updated notification.
-
----
-
-### `POST /api/v1/incidents`
-Report a traffic incident (e.g. ACCIDENT, ROAD_CLOSURE). Requires `TRAFFIC_CONTROLLER` or `ADMIN` role. This triggers automated alert and notification generation synchronously.
-
-**Request Body**
+### `POST /api/v1/incidents` (ADMIN, TRAFFIC_CONTROLLER)
 ```json
 {
-  "segment_id": "660e8400-e29b-41d4-a716-446655440001",
+  "segment_id": "...",
+  "title": "Multi-vehicle collision, northbound",
+  "description": "2 cars, right lane blocked",
   "incident_type": "ACCIDENT",
-  "description": "Multi-vehicle collision blocking 2 lanes.",
-  "severity": "CRITICAL"
+  "severity": "HIGH"
 }
 ```
+`title` is 5–200 characters. `incident_type` is an alert type (`CONGESTION`, `ACCIDENT`, `WEATHER`, `ROAD_CLOSURE`, `EMERGENCY`, `ROADWORKS`).
 
-**Response 201 — Created**
-Returns the persisted incident.
+Reporting the same type on a segment with an active alert of that type updates that alert (and notifies) instead of creating a duplicate. An identical re-report is a no-op.
+
+**201** `{"status": "success", "message": "Incident processed"}`.
 
 ---
 
-## Module 9: Insights
+## Module 9 — Insights
 
 ### `GET /api/v1/insights/segment/{segment_id}`
-Get deterministic, structured traffic intelligence for a segment combining current readings, historical trends, upcoming predictions, and active alerts. Accessible by any authenticated user.
+**ADMIN, TRAFFIC_CONTROLLER only** (public users get 403; the dashboard does not call it for them).
 
-**Response 200 — OK**
+The insight is deterministic and rule-based (no LLM). It combines the latest reading, the trend of the current UTC hour (or the most recent hour with data), **active** alerts, upcoming completed predictions and alternative routes.
+
 ```json
 {
-  "segment_id": "660e8400-e29b-41d4-a716-446655440001",
-  "insight_type": "SEVERE_CONGESTION",
-  "risk_level": "CRITICAL",
-  "title": "Severe congestion with critical alerts",
-  "recommendation": "Reroute traffic immediately.",
-  "evidence": [
-    "Current traffic condition is STANDSTILL.",
-    "CRITICAL alert active: Multi-vehicle collision."
-  ],
-  "generated_at": "2025-01-15T10:30:00+00:00"
+  "segment_id": "...",
+  "insight_type": "PREDICTIVE_WARNING",
+  "risk_level": "HIGH",
+  "title": "Worsening Congestion",
+  "recommendation": "Prioritize monitoring of this segment; congestion is heavy and increasing.",
+  "evidence": ["Current traffic condition is HEAVY.", "Traffic trend for the current hour (08:00 UTC, last 7 days vs prior 7 days) is INCREASING."],
+  "generated_at": "2026-11-30T08:12:00Z"
 }
 ```
+- `insight_type`: `PREDICTIVE_WARNING`, `REROUTE_RECOMMENDATION`, `CONGESTION_RISK`, `TRAFFIC_TREND`, `INCIDENT_RISK`, `INSUFFICIENT_DATA`.
+- `risk_level`: `LOW`, `MEDIUM`, `HIGH`, `CRITICAL`.
 
 ---
 
@@ -1382,3 +795,5 @@ Validation errors (422) include an `errors` array:
 - **OpenAPI JSON:** [http://localhost:8000/api/v1/openapi.json](http://localhost:8000/api/v1/openapi.json)
 
 Click the **Authorize 🔒** button in Swagger UI and paste your Bearer token to test protected endpoints.
+
+These endpoints are served only outside production by default. With `APP_ENV=production` they return `404` unless `API_DOCS_ENABLED=true` is set explicitly.

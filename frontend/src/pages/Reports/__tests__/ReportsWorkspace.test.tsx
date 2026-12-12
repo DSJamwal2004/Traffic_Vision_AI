@@ -50,7 +50,7 @@ describe('ReportsWorkspace', () => {
 
   it('denies access to PUBLIC_USER', () => {
     renderWithRole('PUBLIC_USER');
-    expect(screen.getByText(/You do not have permission/i)).toBeInTheDocument();
+    expect(screen.getByText(/Reports are for controllers/i)).toBeInTheDocument();
   });
 
   it('renders report center for ADMIN and initializes date range', () => {

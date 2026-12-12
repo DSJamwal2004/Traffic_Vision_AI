@@ -10,6 +10,7 @@ import json
 import logging
 import os
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,7 @@ import joblib
 logger = logging.getLogger(__name__)
 
 SUPPORTED_HORIZONS: tuple[int, ...] = (15, 30, 60)
+_RETRY_AFTER_SECONDS = 60.0
 
 
 class ModelArtifactNotFoundError(FileNotFoundError):
@@ -44,6 +46,8 @@ class ModelRegistry:
     """
 
     _instance: ModelRegistry | None = None
+    _last_error: str | None = None
+    _last_failure_at: float = 0.0
 
     def __init__(self, artifacts_dir: Path | str | None = None) -> None:
         self.artifacts_dir = self._resolve_artifacts_dir(artifacts_dir)
@@ -56,10 +60,41 @@ class ModelRegistry:
     @classmethod
     def get_instance(cls, artifacts_dir: Path | str | None = None) -> ModelRegistry:
         """Get or create singleton ModelRegistry instance."""
+        if cls._instance is None and cls._last_error and time.monotonic() - cls._last_failure_at < _RETRY_AFTER_SECONDS:
+            # Do not re-read ~150 MB of artifacts on every request after a failure.
+            raise ModelArtifactValidationError(f"Models unavailable (retrying later): {cls._last_error}")
         if cls._instance is None:
-            cls._instance = ModelRegistry(artifacts_dir=artifacts_dir)
-            cls._instance.load_all_models()
+            # Publish the singleton only after every required model loaded
+            # (AUDIT-030): a failed load must not leave a half-initialised
+            # registry behind for later callers.
+            registry = ModelRegistry(artifacts_dir=artifacts_dir)
+            try:
+                registry.load_all_models()
+            except Exception as exc:
+                cls._last_error = f"{type(exc).__name__}: {exc}"
+                cls._last_failure_at = time.monotonic()
+                raise
+            cls._last_error = None
+            cls._instance = registry
         return cls._instance
+
+    @classmethod
+    def status(cls) -> dict[str, Any]:
+        """Model status for readiness checks (no secrets, no file paths)."""
+        registry = cls._instance
+        if registry is None or not registry.is_loaded:
+            return {"loaded": False, "error": cls._last_error}
+        return {
+            "loaded": True,
+            "horizons": sorted(registry.speed_models),
+            "artifacts": sorted(registry.model_cards),
+            # AUDIT-006: make the training domain visible (PeMS08 is a US freeway
+            # dataset; the served corridor is urban Pune).
+            "training_datasets": sorted(
+                {str(card.get("dataset_name")) for card in registry.model_cards.values() if card.get("dataset_name")}
+            ),
+            "congestion_source": "speed/limit ratio (AUDIT-007)",
+        }
 
     @staticmethod
     def _resolve_artifacts_dir(custom_path: Path | str | None) -> Path:
@@ -113,12 +148,22 @@ class ModelRegistry:
             vol_name = f"volume_model_h{h}_v1"
             self.volume_models[h] = self._load_and_validate_artifact(vol_name, expected_type="regressor")
 
-        # 2. Load Dedicated Congestion Classifier (15m)
+        # 2. Dedicated 15-minute congestion classifier: optional. Since AUDIT-007
+        #    congestion is derived from the speed/limit ratio at every horizon, so
+        #    a failure here is logged but does not make the registry unusable.
         cong_name = "congestion_model_h15_v1"
-        self.congestion_model_h15 = self._load_and_validate_artifact(cong_name, expected_type="classifier")
+        try:
+            self.congestion_model_h15 = self._load_and_validate_artifact(cong_name, expected_type="classifier")
+        except (ModelArtifactNotFoundError, ModelArtifactValidationError) as exc:
+            self.congestion_model_h15 = None
+            logger.warning("Optional congestion classifier not loaded: %s", exc)
 
         self._is_loaded = True
-        logger.info("ModelRegistry successfully loaded all %d models.", len(self.speed_models) + len(self.volume_models) + 1)
+        logger.info(
+            "ModelRegistry loaded %d speed/volume models (optional classifier: %s).",
+            len(self.speed_models) + len(self.volume_models),
+            "loaded" if self.congestion_model_h15 is not None else "not loaded",
+        )
 
     def _load_and_validate_artifact(self, base_name: str, expected_type: str) -> Any:
         """
@@ -142,7 +187,6 @@ class ModelRegistry:
         try:
             with open(card_path, "r", encoding="utf-8") as f:
                 card_data = json.load(f)
-            self.model_cards[base_name] = card_data
         except Exception as e:
             raise ModelArtifactValidationError(f"Failed to parse model card {card_path}: {e}") from e
 
@@ -158,6 +202,8 @@ class ModelRegistry:
                 f"Model {base_name} expects {model.n_features_in_} features, but schema requires 44."
             )
 
+        # Record the card only for models that actually loaded (readiness lists them).
+        self.model_cards[base_name] = card_data
         logger.debug("Loaded and verified model: %s (algorithm: %s)", base_name, card_data.get("algorithm"))
         return model
 

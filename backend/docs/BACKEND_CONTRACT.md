@@ -236,7 +236,7 @@ router = APIRouter(prefix="/traffic", tags=["Traffic"])
 
 ## Authentication Module Status
 
-**Status: FROZEN**
+**Status: FROZEN (amended 2026-11: `users.token_version` added by migration 0013 for token revocation; password change requires `current_password`; see AUTHENTICATION.md)**
 
 Authentication & User Management is considered complete.
 

@@ -103,7 +103,7 @@ describe('RouteIntelligence', () => {
     
     // Check if details rendered
     expect(screen.getByText('25 min')).toBeInTheDocument();
-    expect(screen.getByText('Worst: HEAVY')).toBeInTheDocument();
+    expect(screen.getByText('Worst: Heavy')).toBeInTheDocument();
     expect(screen.getByText(/10.0 km total distance/)).toBeInTheDocument();
   });
 
@@ -115,7 +115,7 @@ describe('RouteIntelligence', () => {
 
   it('switches to compare mode', () => {
     renderComponent();
-    fireEvent.click(screen.getByText('Compare Routes'));
+    fireEvent.click(screen.getByText('Compare routes'));
     
     expect(screen.getByText('Select at least 2 routes to compare.')).toBeInTheDocument();
   });

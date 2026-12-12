@@ -57,7 +57,7 @@ export interface HeatmapItemRead {
   end_longitude: number;
 }
 
-export type SegmentStatus = 'ACTIVE' | 'INACTIVE' | 'MAINTENANCE' | 'CLOSED';
+export type SegmentStatus = 'ACTIVE' | 'INACTIVE' | 'UNDER_MAINTENANCE' | 'CLOSED'; // matches backend SegmentStatus
 
 export interface SegmentRead {
   id: string;
@@ -70,6 +70,10 @@ export interface SegmentRead {
   end_longitude: number;
   length_km: number;
   speed_limit_kmh: number;
+  /** Measured by a live traffic provider; congestion is judged against it when set. */
+  free_flow_speed_kmh?: number | null;
+  probe_latitude?: number | null;
+  probe_longitude?: number | null;
   camera_id: string | null;
   status: SegmentStatus;
   created_at: string;
@@ -91,7 +95,7 @@ export interface CameraRead {
   updated_at: string;
 }
 
-export type AlertType = 'CONGESTION' | 'ACCIDENT' | 'WEATHER' | 'ROAD_CLOSURE' | 'OTHER' | 'EMERGENCY' | 'ROADWORKS';
+export type AlertType = 'CONGESTION' | 'ACCIDENT' | 'WEATHER' | 'ROAD_CLOSURE' | 'EMERGENCY' | 'ROADWORKS'; // matches backend AlertType
 export type AlertSeverity = 'LOW' | 'MEDIUM' | 'HIGH' | 'CRITICAL';
 export type AlertStatus = 'ACTIVE' | 'RESOLVED' | 'DISMISSED';
 
@@ -395,3 +399,18 @@ export interface RouteSegmentAdd {
   sequence_order: number;
 }
 
+
+export interface TrafficFeedInfo {
+  enabled: boolean;
+  source: 'simulation' | 'tomtom' | string;
+  interval_seconds: number;
+}
+
+export interface HealthRead {
+  status: string;
+  service: string;
+  version: string;
+  environment: string;
+  timestamp: string;
+  traffic_feed?: TrafficFeedInfo;
+}

@@ -49,8 +49,8 @@ describe('BaseMap Component', () => {
       />
     );
 
-    expect(screen.getByText('Traffic Congestion')).toBeInTheDocument();
-    expect(screen.getByText('Free Flow')).toBeInTheDocument();
+    expect(screen.getByText('Congestion')).toBeInTheDocument();
+    expect(screen.getByText('Free flow')).toBeInTheDocument();
     expect(screen.getByText('Moderate')).toBeInTheDocument();
     expect(screen.getByText('Heavy')).toBeInTheDocument();
     expect(screen.getByText('Standstill')).toBeInTheDocument();
@@ -94,6 +94,6 @@ describe('BaseMap Component', () => {
     );
 
     expect(container.querySelector('.min-h-\\[400px\\]')).toBeInTheDocument();
-    expect(screen.getByText('Traffic Congestion')).toBeInTheDocument();
+    expect(screen.getByText('Congestion')).toBeInTheDocument();
   });
 });

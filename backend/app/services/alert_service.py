@@ -54,6 +54,17 @@ class AlertService:
         )
         return list(alerts)
 
+    async def count_alerts(
+        self,
+        segment_id: uuid.UUID | None = None,
+        status: AlertStatus | None = None,
+        severity: AlertSeverity | None = None,
+        alert_type: AlertType | None = None,
+    ) -> int:
+        return await self.alert_repo.count_all(
+            segment_id=segment_id, status=status, severity=severity, alert_type=alert_type
+        )
+
     async def get_alert(self, alert_id: uuid.UUID) -> Alert:
         alert = await self.alert_repo.get_by_id(alert_id)
         if alert is None:

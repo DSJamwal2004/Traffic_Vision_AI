@@ -15,15 +15,15 @@ python-dotenv==1.0.1
 # ─── Security ────────────────────────────────────────────────────────────────
 passlib[bcrypt]==1.7.4
 bcrypt==4.0.1
-python-jose[cryptography]==3.3.0
+PyJWT==2.10.1
 python-multipart==0.0.20
 
 # ─── ML / Prediction Engine ──────────────────────────────────────────────────
 scikit-learn==1.5.2
 numpy==1.26.4
 
-# ─── Testing ─────────────────────────────────────────────────────────────────
-pytest==8.3.4
-pytest-asyncio==0.24.0
+# ─── HTTP client (maps/traffic provider adapters) ────────────────────────────
 httpx==0.28.1
-aiosqlite==0.20.0
+
+# Test tooling lives in requirements-dev.txt (AUDIT-028) so it is not installed
+# into the production image.

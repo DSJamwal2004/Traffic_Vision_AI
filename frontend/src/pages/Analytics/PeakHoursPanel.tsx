@@ -47,13 +47,13 @@ export function PeakHoursPanel() {
   }).sort((a, b) => a.rawTime - b.rawTime);
 
   return (
-    <Card className="bg-slate-900 border-slate-800 h-[600px] flex flex-col">
+    <Card className="h-[600px] flex flex-col">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
-          <Clock className="w-5 h-5 text-purple-400" />
-          Network Peak Hours
+          <Clock className="w-5 h-5 text-slate-400" />
+          Traffic by hour
         </CardTitle>
-        <p className="text-xs text-slate-400">Average volume vs speed across the network</p>
+        <span className="text-sm text-slate-400">Average vehicles and speed across the network, per hour</span>
       </CardHeader>
       <CardContent className="flex-1">
         {chartData.length === 0 ? (
@@ -63,10 +63,10 @@ export function PeakHoursPanel() {
         ) : (
           <ResponsiveContainer width="100%" height="100%">
             <ComposedChart data={chartData} margin={{ top: 20, right: 20, bottom: 20, left: 20 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#334155" vertical={false} />
+              <CartesianGrid strokeDasharray="3 3" stroke="#2a2f35" vertical={false} />
               <XAxis 
                 dataKey="timeLabel" 
-                stroke="#94a3b8" 
+                stroke="#a0a8b0" 
                 fontSize={12} 
                 tickLine={false} 
                 axisLine={false}
@@ -75,7 +75,7 @@ export function PeakHoursPanel() {
               <YAxis 
                 yAxisId="volume"
                 orientation="left"
-                stroke="#94a3b8" 
+                stroke="#a0a8b0" 
                 fontSize={12} 
                 tickLine={false} 
                 axisLine={false}
@@ -84,24 +84,24 @@ export function PeakHoursPanel() {
               <YAxis 
                 yAxisId="speed"
                 orientation="right"
-                stroke="#94a3b8" 
+                stroke="#a0a8b0" 
                 fontSize={12} 
                 tickLine={false} 
                 axisLine={false}
                 tickFormatter={(val) => `${val} km/h`}
               />
               <Tooltip 
-                cursor={{ fill: '#334155', opacity: 0.4 }}
-                contentStyle={{ backgroundColor: '#0f172a', borderColor: '#1e293b', borderRadius: '8px' }}
-                itemStyle={{ color: '#f8fafc' }}
-                labelStyle={{ color: '#94a3b8', marginBottom: '4px' }}
+                cursor={{ fill: "#2a2f35", opacity: 0.5 }}
+                contentStyle={{ backgroundColor: "#1a1d21", borderColor: "#3d434a", borderRadius: "6px" }}
+                itemStyle={{ color: "#e9ebed" }}
+                labelStyle={{ color: "#a0a8b0", marginBottom: "4px" }}
               />
               <Legend wrapperStyle={{ paddingTop: '20px' }} />
               <Bar 
                 yAxisId="volume" 
                 dataKey="volume" 
-                name="Avg Volume (vehicles)" 
-                fill="#3b82f6" 
+                name="Vehicles (average)" 
+                fill="#4a7fea" 
                 radius={[4, 4, 0, 0]} 
                 barSize={30}
               />
@@ -109,7 +109,7 @@ export function PeakHoursPanel() {
                 yAxisId="speed" 
                 type="monotone" 
                 dataKey="speed" 
-                name="Avg Speed (km/h)" 
+                name="Speed (km/h)" 
                 stroke="#22c55e" 
                 strokeWidth={3}
                 dot={{ r: 4, fill: '#22c55e', strokeWidth: 0 }}

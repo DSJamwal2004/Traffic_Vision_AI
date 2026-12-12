@@ -1,5 +1,6 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useMutation, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { apiClient } from './client';
+import { buildAlertsQuery, type AlertFilters } from './alerts-query';
 import type {
   AnalyticsSummaryRead,
   HeatmapItemRead,
@@ -21,7 +22,8 @@ import type {
   PeakHourRead,
   FullReportRead,
   PredictionReportRead,
-  AITrafficReportRead
+  AITrafficReportRead,
+  HealthRead
 } from './models';
 
 // Analytics Summary
@@ -47,6 +49,8 @@ export const useSegments = () => {
   return useQuery({
     queryKey: ['segments'],
     queryFn: () => apiClient.get<SegmentRead[]>('/api/v1/segments'),
+    // Same alphabetical order in every list and dropdown (the API returns them by last update).
+    select: (segments) => [...segments].sort((a, b) => a.name.localeCompare(b.name)),
     staleTime: 5 * 60 * 1000, // Longer cache duration
   });
 };
@@ -92,19 +96,34 @@ export const useCameras = () => {
   return useQuery({
     queryKey: ['cameras'],
     queryFn: () => apiClient.get<CameraRead[]>('/api/v1/cameras'),
+    // Alphabetical everywhere, like segments.
+    select: (cameras) => [...cameras].sort((a, b) => a.name.localeCompare(b.name)),
     staleTime: 5 * 60 * 1000, // Longer cache duration
   });
 };
 
 // Alerts
-export const useAlerts = (segmentId?: string | null) => {
+export { buildAlertsQuery } from './alerts-query';
+export type { AlertFilters, AlertStatusFilter } from './alerts-query';
+
+export const useAlerts = (segmentId?: string | null, filters: AlertFilters = {}) => {
   return useQuery({
-    queryKey: ['alerts', segmentId || 'all'],
-    queryFn: () => {
-      const url = segmentId ? `/api/v1/alerts?segment_id=${segmentId}` : '/api/v1/alerts';
-      return apiClient.get<AlertRead[]>(url);
-    },
+    queryKey: ['alerts', segmentId || 'all', filters],
+    queryFn: () => apiClient.get<AlertRead[]>(buildAlertsQuery(segmentId, filters)),
     refetchInterval: 15000, // Frequent refresh
+  });
+};
+
+export const ALERTS_PAGE_SIZE = 50;
+
+/** One server-side page of alerts plus the total number of matches. */
+export const useAlertsPage = (filters: AlertFilters, page: number, pageSize: number = ALERTS_PAGE_SIZE) => {
+  return useQuery({
+    queryKey: ['alerts', 'page', filters, page, pageSize],
+    queryFn: () =>
+      apiClient.getPage<AlertRead>(buildAlertsQuery(null, { ...filters, limit: pageSize }, page * pageSize)),
+    placeholderData: keepPreviousData,
+    refetchInterval: 15000,
   });
 };
 
@@ -136,11 +155,13 @@ export const usePredictions = (segmentId?: string | null) => {
 };
 
 // Insights for a segment
-export const useInsights = (segmentId: string | null) => {
+// Operator-only endpoint (TRAFFIC_CONTROLLER/ADMIN): pass isAuthorized so
+// PUBLIC_USER sessions never send a request that can only return 403 (AUDIT-019).
+export const useInsights = (segmentId: string | null, isAuthorized: boolean) => {
   return useQuery({
     queryKey: ['insights', segmentId],
     queryFn: () => apiClient.get<TrafficInsightRead>(`/api/v1/insights/segment/${segmentId}`),
-    enabled: !!segmentId,
+    enabled: !!segmentId && isAuthorized,
     staleTime: 60000,
   });
 };
@@ -496,5 +517,16 @@ export const useRemoveRouteSegment = () => {
     onSuccess: (_, { routeId }) => {
       queryClient.invalidateQueries({ queryKey: ['route', routeId] });
     },
+  });
+};
+
+// Traffic feed source and polling interval (public health endpoint)
+export const useTrafficFeedInfo = () => {
+  return useQuery({
+    queryKey: ['health', 'traffic-feed'],
+    queryFn: () => apiClient.get<HealthRead>('/api/v1/health'),
+    select: (health) => health.traffic_feed ?? null,
+    staleTime: 10 * 60 * 1000, // configuration: changes only on redeploy
+    retry: 1,
   });
 };

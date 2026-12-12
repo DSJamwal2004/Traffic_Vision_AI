@@ -116,7 +116,7 @@ from app.models.user import User, UserRole
 ```python
 @router.post("/")
 async def specific_user_endpoint(user: User = Depends(get_current_user)):
-    # Provides fully resolved DB user object. Return 401 if missing/invalid.
+    # Provides the resolved DB user. Missing token -> 403; invalid/expired/revoked token -> 401.
 ```
 
 **Protect operations via Roles:**
@@ -158,12 +158,14 @@ async def sensitive_resource():
 
 ## External Maps Integration (Milestone 2)
 
-The application communicates with an external routing provider (OSRM) to calculate road intersections, distances, and base travel times. This integration is handled via the Adapters layer.
+The application can use an external routing provider (OSRM) for free-flow travel times. It is **off by default** (`MAPS_ROUTING_ENABLED=false`). When enabled, route travel-time estimates call it only for segments without a live reading, cache results per segment geometry (`MAPS_CACHE_TTL_SECONDS`), negative-cache failures for 60 s and fall back to length / speed limit. This integration is handled via the Adapters layer.
 
 ### Configuration
 The maps adapter uses the following fields in `app/core/config.py`:
 - `maps_provider_url` (str): Base URL for the OSRM backend.
 - `maps_api_key` (str): API key (defaults to empty string for OSRM public servers, currently unused by the OSRM implementation but preserved for extensibility).
+- `maps_routing_enabled` (bool, default false): turns the integration on. Enabling it sends segment coordinates to the provider.
+- `maps_cache_ttl_seconds` (int, default 86400).
 
 ### Architecture & Mocking
 - **MapsAdapterProtocol**: The interface that maps providers must implement. Services only interact with this protocol.

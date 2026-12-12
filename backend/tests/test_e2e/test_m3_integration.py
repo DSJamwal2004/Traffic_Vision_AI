@@ -10,6 +10,15 @@ from app.models.notification import Notification, NotificationStatus
 from app.models.user import UserRole
 from tests.conftest import login_user
 
+from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+
+# Readings must be recent to drive live alert state (AUDIT-010 freshness rule).
+# Computed when each payload is built, so long test runs cannot age them out;
+# the second reading is 15 minutes after the first, as in the original fixed timestamps.
+def _live(minutes_ago: int) -> str:
+    stamp = _dt.now(_tz.utc).replace(microsecond=0) - _td(minutes=minutes_ago)
+    return stamp.isoformat().replace("+00:00", "Z")
+
 @pytest.mark.asyncio
 async def test_m3_core_e2e_workflow(
     client: AsyncClient,
@@ -49,7 +58,7 @@ async def test_m3_core_e2e_workflow(
         "vehicle_count": 500,
         "average_speed_kmh": 20,
         "congestion_level": "HEAVY",
-        "recorded_at": "2026-01-01T10:00:00Z"
+        "recorded_at": _live(20)
     }
     resp = await client.post(
         "/api/v1/readings",
@@ -75,7 +84,11 @@ async def test_m3_core_e2e_workflow(
     assert traffic_controller_user.id in recipients
     
     # 4. Verify Heatmap
-    resp = await client.get("/api/v1/analytics/congestion-heatmap")
+    # Heatmap requires authentication (AUDIT-004).
+    resp = await client.get(
+        "/api/v1/analytics/congestion-heatmap",
+        headers={"Authorization": f"Bearer {admin_token}"},
+    )
     assert resp.status_code == 200
     heatmap_data = resp.json()
     assert len(heatmap_data) >= 1
@@ -133,7 +146,7 @@ async def test_standstill_escalation(
             "vehicle_count": 500,
             "average_speed_kmh": 20,
             "congestion_level": "HEAVY",
-            "recorded_at": "2026-01-01T10:00:00Z"
+            "recorded_at": _live(20)
         },
         headers={"Authorization": f"Bearer {tc_token}"}
     )
@@ -151,7 +164,7 @@ async def test_standstill_escalation(
             "vehicle_count": 800,
             "average_speed_kmh": 5,
             "congestion_level": "STANDSTILL",
-            "recorded_at": "2026-01-01T10:15:00Z"
+            "recorded_at": _live(5)
         },
         headers={"Authorization": f"Bearer {tc_token}"}
     )
@@ -225,7 +238,7 @@ async def test_notification_security(
             "vehicle_count": 800,
             "average_speed_kmh": 5,
             "congestion_level": "STANDSTILL",
-            "recorded_at": "2026-01-01T10:00:00Z"
+            "recorded_at": _live(20)
         },
         headers={"Authorization": f"Bearer {tc_token}"}
     )

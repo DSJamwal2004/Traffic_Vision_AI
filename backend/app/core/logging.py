@@ -53,7 +53,17 @@ def setup_logging() -> None:
     # Suppress noisy third-party loggers in non-debug mode
     if not settings.debug:
         logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
+
+    # SQL statements (and bound parameters) are emitted by sqlalchemy.engine at
+    # INFO. Keep that logger quiet unless SQL echo is explicitly allowed, which
+    # is never the case in production (AUDIT-015).
+    if not settings.sql_echo_enabled:
         logging.getLogger("sqlalchemy.engine").setLevel(logging.WARNING)
+
+    # httpx logs every request URL at INFO, and provider URLs carry API keys
+    # (TomTom's `key=` query parameter). Never let them reach the logs.
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
     logger = logging.getLogger(__name__)
     logger.info(

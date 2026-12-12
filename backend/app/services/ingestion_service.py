@@ -1,105 +1,121 @@
-import uuid
+from collections.abc import Awaitable, Callable
 from datetime import datetime, UTC
-from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.future import select
 
-from app.services.traffic_provider import TrafficProvider
-from app.models.reading import TrafficReading
-from app.models.segment import CongestionLevel
-from app.models.alert import Alert, AlertSeverity, AlertStatus, AlertType
-from app.models.notification import Notification
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from app.core.logging import get_logger
+from app.models.reading import TrafficReading
+from app.repositories.alert_repository import AlertRepository
+from app.repositories.notification_repository import NotificationRepository
+from app.repositories.segment_repository import SegmentRepository
+from app.repositories.user_repository import UserRepository
+from app.services.alert_evaluator import AlertEvaluatorService, AlertEvent
+from app.services.alert_service import AlertService
+from app.services.notification_provider import LogNotificationProvider
+from app.services.notification_service import NotificationService
+from app.services.traffic_provider import TrafficProvider
 
 logger = get_logger(__name__)
 
+CommitGuard = Callable[[AsyncSession], Awaitable[bool]]
+
+
+class IngestionFencedError(RuntimeError):
+    """The ingestion lease was lost before commit; the tick's writes were rolled back."""
+
+
 class TrafficIngestionService:
     """
-    Consumes traffic reading inputs from a TrafficProvider, persisting them to the database
-    and evaluating simple rules (e.g. alert debouncing).
-    """
-    def __init__(self, session: AsyncSession) -> None:
-        self.session = session
+    Consumes traffic reading inputs from a TrafficProvider, persists them and
+    applies the shared alert rules of AlertEvaluatorService (AUDIT-010) — the
+    same rules used for manually submitted readings.
 
-    async def ingest_traffic_tick(self, provider: TrafficProvider) -> None:
-        """Fetch readings from provider and write to DB safely."""
+    Transaction boundaries (AUDIT-003):
+      1. readings are committed first,
+      2. alert changes (create / escalate / auto-resolve) are committed next,
+      3. notifications are generated last; a failure there is rolled back and
+         logged without affecting readings or alerts.
+    """
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        notification_service: NotificationService | None = None,
+    ) -> None:
+        self.session = session
+        # Recipients are resolved from the database by role (ADMIN and
+        # TRAFFIC_CONTROLLER, active only) — never from a fixed user id.
+        self.notification_service = notification_service or NotificationService(
+            NotificationRepository(session),
+            UserRepository(session),
+            LogNotificationProvider(),
+        )
+        self.alert_evaluator = AlertEvaluatorService(
+            AlertService(AlertRepository(session), SegmentRepository(session)),
+            self.notification_service,
+        )
+
+    async def _commit(self, guard: CommitGuard | None) -> None:
+        """Commit, but only if `guard` (lease fencing) still allows it."""
+        if guard is not None and not await guard(self.session):
+            await self.session.rollback()
+            raise IngestionFencedError("ingestion lease lost before commit")
+        await self.session.commit()
+
+    async def ingest_traffic_tick(
+        self, provider: TrafficProvider, commit_guard: CommitGuard | None = None
+    ) -> None:
+        """
+        Fetch readings from the provider, persist them and evaluate alerts.
+
+        `commit_guard` (used by IngestionRunner) runs inside each work
+        transaction right before it commits; if it returns False the writes are
+        rolled back. This fences off a process whose lease expired mid-tick.
+        """
         readings = await provider.get_current_readings()
         now = datetime.now(UTC)
-        
-        db_readings = []
-        for r in readings:
-            db_readings.append(
-                TrafficReading(
-                    segment_id=r.segment_id,
-                    vehicle_count=r.vehicle_count,
-                    average_speed_kmh=r.average_speed_kmh,
-                    congestion_level=r.congestion_level,
-                    occupancy_percent=r.occupancy_percent,
-                    recorded_at=now
-                )
+
+        db_readings = [
+            TrafficReading(
+                segment_id=r.segment_id,
+                vehicle_count=r.vehicle_count,
+                average_speed_kmh=r.average_speed_kmh,
+                congestion_level=r.congestion_level,
+                occupancy_percent=r.occupancy_percent,
+                recorded_at=now,
             )
-        
+            for r in readings
+        ]
+
+        # Transaction 1: readings.
         self.session.add_all(db_readings)
-        await self.session.commit()
+        await self._commit(commit_guard)
 
-        # Handle Alert Debouncing
-        await self._evaluate_alerts(readings)
+        # Transaction 2: alert evaluation through the shared evaluator.
+        events: list[AlertEvent] = []
+        for reading in db_readings:
+            event = await self.alert_evaluator.evaluate(
+                segment_id=reading.segment_id,
+                congestion_level=reading.congestion_level,
+                vehicle_count=reading.vehicle_count,
+                average_speed_kmh=reading.average_speed_kmh,
+            )
+            if event is not None:
+                events.append(event)
+        await self._commit(commit_guard)
 
-    async def _evaluate_alerts(self, readings: list) -> None:
-        """
-        Evaluate traffic against congestion thresholds.
-        If STANDSTILL, ensure an active alert exists.
-        If MODERATE/LIGHT/FREE_FLOW, resolve active congestion alerts.
-        """
-        now = datetime.now(UTC)
-        
-        # Get active congestion alerts to compare state
-        stmt = (
-            select(Alert)
-            .where(Alert.status == AlertStatus.ACTIVE)
-            .where(Alert.alert_type == AlertType.CONGESTION)
-        )
-        active_alerts_result = await self.session.execute(stmt)
-        active_alerts = {a.segment_id: a for a in active_alerts_result.scalars().all()}
+        # Transaction 3: notifications (optional, isolated).
+        await self._notify(events)
 
-        for r in readings:
-            is_critical = r.congestion_level in [CongestionLevel.STANDSTILL]
-            is_recovered = r.congestion_level in [
-                CongestionLevel.FREE_FLOW, 
-                CongestionLevel.LIGHT, 
-                CongestionLevel.MODERATE
-            ]
-
-            if is_critical and r.segment_id not in active_alerts:
-                # Create a new alert
-                alert = Alert(
-                    id=uuid.uuid4(),
-                    segment_id=r.segment_id,
-                    title="Severe Traffic Congestion Detected",
-                    description="Live simulation detected a standstill.",
-                    severity=AlertSeverity.CRITICAL,
-                    status=AlertStatus.ACTIVE,
-                    alert_type=AlertType.CONGESTION
-                )
-                self.session.add(alert)
-                
-                # We usually add a notification too for UI updates, simulating system alerts
-                admin_id = uuid.UUID('4cb9a4fe-f6d7-4838-9b66-005603b4653f') # Documented admin uuid
-                notif = Notification(
-                    id=uuid.uuid4(),
-                    recipient_user_id=admin_id,
-                    alert_id=alert.id,
-                    title=alert.title,
-                    message=alert.description
-                )
-                self.session.add(notif)
-                logger.info(f"Created new CONGESTION alert for segment {r.segment_id}")
-
-            elif is_recovered and r.segment_id in active_alerts:
-                # Resolve the alert
-                alert = active_alerts[r.segment_id]
-                alert.status = AlertStatus.RESOLVED
-                alert.resolved_at = now
-                alert.updated_at = now
-                logger.info(f"Resolved CONGESTION alert for segment {r.segment_id}")
-
-        await self.session.commit()
+    async def _notify(self, events: list[AlertEvent]) -> None:
+        if not any(e.notify_as for e in events):
+            return
+        try:
+            await self.alert_evaluator.notify(events)
+            await self.session.commit()
+        except Exception:
+            await self.session.rollback()
+            logger.exception(
+                "Notification generation failed for %d alert event(s); alerts and readings are kept.",
+                len(events),
+            )

@@ -3,6 +3,7 @@ import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type { HeatmapItemRead, CameraRead } from '../../../api/models';
 import { AlertCircle } from 'lucide-react';
+import { CONGESTION_COLOR, CONGESTION_LABEL, CONGESTION_LEVELS, congestionColor } from '../congestion';
 
 export interface BaseMapProps {
   heatmapData?: HeatmapItemRead[];
@@ -34,8 +35,10 @@ export function BaseMap({
       const mapInstance = new maplibregl.Map({
         container: mapContainer.current,
         style: styleUrl,
-        center: [77.1025, 28.6820], // Default center
-        zoom: 11,
+        // Pune west corridor (Hinjewadi to University). Shown until the data's
+        // bounds are fitted; it used to be Delhi, which flashed on every load.
+        center: [73.775, 18.575],
+        zoom: 12,
         attributionControl: false
       });
 
@@ -103,16 +106,7 @@ export function BaseMap({
     if (!currentMap.isStyleLoaded()) return;
 
     // Helper to get color
-    const getCongestionColor = (level: string) => {
-      switch (level) {
-        case 'FREE_FLOW':
-        case 'LIGHT': return '#22c55e'; // green
-        case 'MODERATE': return '#eab308'; // yellow
-        case 'HEAVY': return '#f97316'; // orange
-        case 'STANDSTILL': return '#ef4444'; // red
-        default: return '#64748b'; // slate
-      }
-    };
+    const getCongestionColor = congestionColor;
 
     const features: any[] = heatmapData
       .filter(item => item.start_latitude != null && item.start_longitude != null && item.end_latitude != null && item.end_longitude != null)
@@ -259,7 +253,7 @@ export function BaseMap({
       if (camera.longitude == null || camera.latitude == null) return;
 
       const el = document.createElement('div');
-      el.className = 'w-3.5 h-3.5 bg-blue-500 rounded-full border-2 border-white shadow-md cursor-pointer hover:scale-125 transition-transform';
+      el.className = 'w-3.5 h-3.5 bg-blue-500 rounded-full border-2 border-white cursor-pointer hover:scale-125 transition-transform';
       el.title = camera.name;
 
       const marker = new maplibregl.Marker({ element: el })
@@ -285,12 +279,14 @@ export function BaseMap({
 
       {/* Legend overlay */}
       <div className="absolute bottom-4 left-4 bg-slate-900/90 backdrop-blur p-3 rounded-lg border border-slate-800 shadow-lg text-xs z-10 pointer-events-none">
-        <h4 className="font-semibold text-slate-200 mb-2">Traffic Congestion</h4>
+        <h4 className="font-semibold text-slate-200 mb-2">Congestion</h4>
         <div className="space-y-1">
-          <div className="flex items-center gap-2"><span className="w-3 h-3 rounded-full bg-green-500"></span> Free Flow</div>
-          <div className="flex items-center gap-2"><span className="w-3 h-3 rounded-full bg-yellow-500"></span> Moderate</div>
-          <div className="flex items-center gap-2"><span className="w-3 h-3 rounded-full bg-orange-500"></span> Heavy</div>
-          <div className="flex items-center gap-2"><span className="w-3 h-3 rounded-full bg-red-500"></span> Standstill</div>
+          {CONGESTION_LEVELS.map((level) => (
+            <div key={level} className="flex items-center gap-2 text-slate-300">
+              <span className="w-4 h-1 rounded-full" style={{ backgroundColor: CONGESTION_COLOR[level] }} />
+              {CONGESTION_LABEL[level]}
+            </div>
+          ))}
         </div>
       </div>
     </div>

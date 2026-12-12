@@ -51,27 +51,30 @@ export function AnalyticsWorkspace() {
   }
 
   return (
-    <div className="flex flex-col h-full bg-slate-950 overflow-hidden">
+    <div className="flex flex-col h-full overflow-hidden">
       
       {/* Header & Tabs */}
-      <div className="flex-none p-4 md:px-8 border-b border-slate-800 bg-slate-900">
-        <div className="mb-4">
-          <h1 className="text-xl font-bold text-slate-100 flex items-center gap-2">
-            <BarChart3 className="w-6 h-6 text-purple-500" />
+      <div className="flex-none px-4 md:px-6 pt-3 border-b border-slate-800">
+        <div className="mb-3">
+          <h2 className="sr-only">
+            <BarChart3 className="w-6 h-6 text-slate-400" />
             System Analytics
-          </h1>
-          <p className="text-xs text-slate-400 mt-1">Network performance and historical patterns</p>
+          </h2>
+          <p className="text-sm text-slate-400">How the corridor is performing now and over the past day.</p>
         </div>
         
-        <div className="flex overflow-x-auto hide-scrollbar gap-2">
+        <div role="tablist" aria-label="Analytics views" className="flex overflow-x-auto hide-scrollbar gap-1 -mb-px">
           {tabs.map((tab) => (
             <button
               key={tab.id}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === tab.id}
               onClick={() => handleTabChange(tab.id as Tab)}
-              className={`flex items-center gap-2 px-4 py-2 rounded-t-lg border-b-2 text-sm font-medium transition-colors whitespace-nowrap ${
+              className={`flex items-center gap-2 px-3 py-2.5 border-b-2 text-[15px] font-medium transition-colors duration-150 whitespace-nowrap ${
                 activeTab === tab.id
-                  ? 'border-purple-500 text-purple-400 bg-slate-800/50'
-                  : 'border-transparent text-slate-400 hover:text-slate-200 hover:bg-slate-800/30'
+                  ? 'border-blue-400 text-slate-50'
+                  : 'border-transparent text-slate-400 hover:text-slate-100'
               }`}
             >
               {tab.icon}
@@ -82,7 +85,7 @@ export function AnalyticsWorkspace() {
       </div>
 
       {/* Content Area */}
-      <div className="flex-1 overflow-y-auto p-4 md:p-8 bg-slate-950">
+      <div role="tabpanel" className="flex-1 overflow-y-auto p-4 md:p-6">
         <div className="max-w-7xl mx-auto h-full">
           {activeTab === 'overview' && <OverviewPanel />}
           {activeTab === 'congestion' && <CongestionMapPanel />}

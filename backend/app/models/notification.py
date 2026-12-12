@@ -7,9 +7,9 @@ import uuid
 from datetime import UTC, datetime
 from enum import Enum
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint, Enum as SAEnum
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text, UniqueConstraint, Enum as SAEnum
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.database import Base
 
@@ -21,12 +21,24 @@ class NotificationStatus(str, Enum):
     FAILED = "FAILED"
 
 
+def _default_event_key(context) -> str:  # noqa: ANN001
+    """Rows inserted without an explicit event key represent the alert's creation."""
+    return f"{context.get_current_parameters()['alert_id']}:CREATED"
+
+
 class Notification(Base):
-    """ORM model representing a user notification."""
+    """ORM model representing a user notification.
+
+    Deduplication is per alert *event* (AUDIT-011): one notification per
+    (recipient, event_key). Event keys are built by NotificationService, e.g.
+    "<alert_id>:CREATED", "<alert_id>:ESCALATED:CRITICAL",
+    "<alert_id>:UPDATED:<content-hash>".
+    """
 
     __tablename__ = "notifications"
     __table_args__ = (
-        UniqueConstraint("recipient_user_id", "alert_id", name="uq_notifications_recipient_alert"),
+        UniqueConstraint("recipient_user_id", "event_key", name="uq_notifications_recipient_event"),
+        Index("ix_notifications_alert_id", "alert_id"),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -45,6 +57,13 @@ class Notification(Base):
         UUID(as_uuid=True),
         ForeignKey("alerts.id", ondelete="CASCADE"),
         nullable=False,
+    )
+
+    event_key: Mapped[str] = mapped_column(
+        String(120),
+        nullable=False,
+        default=_default_event_key,
+        doc="Identity of the alert event this notification reports (dedup key).",
     )
 
     title: Mapped[str] = mapped_column(String(200), nullable=False)

@@ -1,13 +1,38 @@
 import { useFullReport } from '../../api/queries';
 import { useAuth } from '../../contexts/AuthContext';
 import { Card, CardHeader, CardTitle, CardContent } from '../../components/ui/Card';
-import { Spinner } from '../../components/ui/Spinner';
+import { Skeleton } from '../../components/ui/Skeleton';
 import { ErrorState } from '../../components/ui/ErrorState';
-import { Network, AlertTriangle, Activity, Zap, Clock } from 'lucide-react';
+import { CONGESTION_COLOR, CONGESTION_LABEL, CONGESTION_LEVELS } from '../../components/ui/congestion';
+import { Button, SEVERITY_COLOR, SectionHeading, Stat, humanize } from '../../components/ui/primitives';
+import { Printer } from 'lucide-react';
+import type { CongestionLevel } from '../../api/models';
 
 interface Props {
   fromDt: string;
   toDt: string;
+}
+
+const SEVERITIES = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW'];
+
+/** One labelled bar per category, scaled to the largest count. */
+function Breakdown({ rows }: { rows: { key: string; label: string; count: number; color: string }[] }) {
+  const max = Math.max(1, ...rows.map((r) => r.count));
+  const total = rows.reduce((sum, r) => sum + r.count, 0);
+  return (
+    <ul className="space-y-3">
+      {rows.map((row) => (
+        <li key={row.key} className="grid grid-cols-[7rem_1fr_2.5rem] items-center gap-3 text-sm">
+          <span className="text-slate-300">{row.label}</span>
+          <span className="h-2 rounded-full bg-slate-800 overflow-hidden" aria-hidden="true">
+            <span className="block h-full rounded-full" style={{ width: `${(row.count / max) * 100}%`, backgroundColor: row.color }} />
+          </span>
+          <span className="text-right font-display text-base font-semibold tabular-nums text-slate-100">{row.count}</span>
+        </li>
+      ))}
+      {total === 0 && <li className="text-sm text-slate-500">Nothing recorded in this period.</li>}
+    </ul>
+  );
 }
 
 export function SystemReportPanel({ fromDt, toDt }: Props) {
@@ -17,114 +42,60 @@ export function SystemReportPanel({ fromDt, toDt }: Props) {
   const { data, isLoading, isError, refetch } = useFullReport(isAuthorized, fromDt, toDt);
 
   if (isLoading) {
-    return (
-      <div className="flex h-64 items-center justify-center bg-slate-900 border border-slate-800 rounded-xl">
-        <Spinner size={32} />
-      </div>
-    );
+    return <Skeleton className="h-96 w-full rounded-md" />;
   }
 
   if (isError || !data) {
     return (
-      <div className="h-64 bg-slate-900 border border-slate-800 rounded-xl p-4">
-        <ErrorState message="Failed to load full system report" onRetry={refetch} />
+      <div className="h-64 rounded-md border border-slate-800 bg-slate-900 p-4">
+        <ErrorState message="The system report could not be generated." onRetry={refetch} />
       </div>
     );
   }
 
-  const totalAlerts = Object.values(data.active_alerts_by_severity).reduce((acc, curr) => acc + curr, 0);
+  const bySeverity = data.active_alerts_by_severity as Record<string, number>;
+  const totalAlerts = Object.values(bySeverity).reduce((acc, curr) => acc + curr, 0);
+  const congestion = data.congestion_distribution as Record<CongestionLevel, number>;
 
   return (
-    <div className="space-y-6">
-      <Card className="bg-slate-900 border-slate-800">
-        <CardHeader>
-          <CardTitle className="text-blue-400">System Analytics Summary</CardTitle>
-          <p className="text-xs text-slate-400">Metrics aggregated over the selected period.</p>
-        </CardHeader>
-        <CardContent className="space-y-6">
-          
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            
-            <div className="bg-slate-950 p-4 rounded-lg border border-slate-800 flex items-center gap-4">
-              <div className="w-10 h-10 rounded-full bg-blue-900/30 flex items-center justify-center shrink-0">
-                <Network className="w-5 h-5 text-blue-400" />
-              </div>
-              <div>
-                <p className="text-xs text-slate-400 mb-1">Active Segment Count</p>
-                <p className="text-xl font-bold text-slate-100">{data.active_segment_count}</p>
-              </div>
-            </div>
+    <Card>
+      <CardHeader>
+        <CardTitle>System report</CardTitle>
+        <Button size="sm" variant="ghost" icon={Printer} onClick={() => window.print()}>
+          Print
+        </Button>
+      </CardHeader>
+      <CardContent className="space-y-8">
+        <section
+          aria-label="Report figures"
+          className="grid grid-cols-2 lg:grid-cols-4 rounded-md border border-slate-800 divide-x divide-y lg:divide-y-0 divide-slate-800"
+        >
+          <Stat className="p-4" label="Active segments" value={data.active_segment_count} />
+          <Stat className="p-4" label="Alerts in period" value={totalAlerts} tone={totalAlerts ? 'orange' : undefined} />
+          <Stat className="p-4" label="Forecast completion" value={(data.prediction_completion_rate * 100).toFixed(1)} unit="%" />
+          <Stat
+            className="p-4"
+            label="Busiest hour"
+            value={data.busiest_hour ? new Date(data.busiest_hour).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'None'}
+            hint={data.busiest_hour ? new Date(data.busiest_hour).toLocaleDateString([], { day: 'numeric', month: 'short' }) : 'No readings in this period'}
+          />
+        </section>
 
-            <div className="bg-slate-950 p-4 rounded-lg border border-slate-800 flex items-center gap-4">
-              <div className="w-10 h-10 rounded-full bg-purple-900/30 flex items-center justify-center shrink-0">
-                <Zap className="w-5 h-5 text-purple-400" />
-              </div>
-              <div>
-                <p className="text-xs text-slate-400 mb-1">Prediction Completion</p>
-                <p className="text-xl font-bold text-slate-100">
-                  {(data.prediction_completion_rate * 100).toFixed(1)}%
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-slate-950 p-4 rounded-lg border border-slate-800 flex items-center gap-4">
-              <div className="w-10 h-10 rounded-full bg-yellow-900/30 flex items-center justify-center shrink-0">
-                <Clock className="w-5 h-5 text-yellow-400" />
-              </div>
-              <div>
-                <p className="text-xs text-slate-400 mb-1">Busiest Hour (Volume)</p>
-                <p className="text-xl font-bold text-slate-100">
-                  {data.busiest_hour ? new Date(data.busiest_hour).toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : 'N/A'}
-                </p>
-              </div>
-            </div>
-
-            <div className="bg-slate-950 p-4 rounded-lg border border-slate-800 flex items-center gap-4">
-              <div className="w-10 h-10 rounded-full bg-orange-900/30 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-5 h-5 text-orange-400" />
-              </div>
-              <div>
-                <p className="text-xs text-slate-400 mb-1">Total Alerts in Period</p>
-                <p className="text-xl font-bold text-slate-100">{totalAlerts}</p>
-              </div>
-            </div>
-
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-4 border-t border-slate-800">
-            <div>
-              <h4 className="text-sm font-semibold text-slate-300 flex items-center gap-2 mb-4">
-                <AlertTriangle className="w-4 h-4 text-slate-400" />
-                Alerts by Severity
-              </h4>
-              <div className="space-y-3">
-                {Object.entries(data.active_alerts_by_severity).map(([severity, count]) => (
-                  <div key={severity} className="flex justify-between items-center bg-slate-950 p-2 px-3 rounded text-sm">
-                    <span className="text-slate-400">{severity}</span>
-                    <span className="font-mono font-medium text-slate-200">{count}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-            
-            <div>
-              <h4 className="text-sm font-semibold text-slate-300 flex items-center gap-2 mb-4">
-                <Activity className="w-4 h-4 text-slate-400" />
-                Congestion Distribution
-              </h4>
-              <div className="space-y-3">
-                {Object.entries(data.congestion_distribution).map(([level, count]) => (
-                  <div key={level} className="flex justify-between items-center bg-slate-950 p-2 px-3 rounded text-sm">
-                    <span className="text-slate-400">{level.replace('_', ' ')}</span>
-                    <span className="font-mono font-medium text-slate-200">{count}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-          
-        </CardContent>
-      </Card>
-    </div>
+        <div className="grid gap-8 md:grid-cols-2">
+          <section>
+            <SectionHeading>Alerts by severity</SectionHeading>
+            <Breakdown
+              rows={SEVERITIES.map((s) => ({ key: s, label: humanize(s), count: bySeverity[s] ?? 0, color: SEVERITY_COLOR[s] }))}
+            />
+          </section>
+          <section>
+            <SectionHeading>Congestion by level</SectionHeading>
+            <Breakdown
+              rows={CONGESTION_LEVELS.map((l) => ({ key: l, label: CONGESTION_LABEL[l], count: congestion[l] ?? 0, color: CONGESTION_COLOR[l] }))}
+            />
+          </section>
+        </div>
+      </CardContent>
+    </Card>
   );
 }
