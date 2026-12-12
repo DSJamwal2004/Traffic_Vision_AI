@@ -32,7 +32,7 @@ A practical mix is option 1 for speed on every segment, plus option 2 for counts
 
 ## TomTom: implemented
 
-`TRAFFIC_PROVIDER=tomtom` is built and tested (`backend/app/services/tomtom_provider.py`, tests in `backend/tests/test_ingestion/test_tomtom_provider.py`). It has not yet been run against the live API, since that needs your key.
+`TRAFFIC_PROVIDER=tomtom` is built and tested (`backend/app/services/tomtom_provider.py`, tests in `backend/tests/test_ingestion/test_tomtom_provider.py`). It runs in production against the live API (Render + Neon, 300 s interval).
 
 **Turn it on**
 
@@ -48,8 +48,8 @@ A practical mix is option 1 for speed on every segment, plus option 2 for counts
 
 **How it works**
 
-- **Requests:** each tick makes one Flow Segment Data request (service v4) per ACTIVE segment, at the segment's midpoint.
-- **Readings:** speed comes from `currentSpeed`. A road closure becomes 0 km/h, which reads as standstill. Congestion is judged against the road's **measured free-flow speed** (`freeFlowSpeed`, stored on the segment as `free_flow_speed_kmh`, migration 0017), not the posted limit. Forecasts use the same reference. In the first live run (Pune, 1 am), free-flow speeds were 21–53 km/h on 40–80 km/h roads, so judging by the limit labelled empty roads as congested.
+- **Requests:** each tick makes one Flow Segment Data request (service v4) per ACTIVE segment, at its calibrated probe point (`probe_latitude`/`probe_longitude`, migration 0018), falling back to the midpoint until the segment is calibrated.
+- **Readings:** speed comes from `currentSpeed`. A `roadClosure` flag forces 0 km/h (standstill) only when the measured speed is also below 5 km/h; TomTom sometimes flags closures on lanes while traffic keeps moving, and then the measured speed wins. Congestion is judged against the road's **measured free-flow speed** (`freeFlowSpeed`, stored on the segment as `free_flow_speed_kmh`, migration 0017), not the posted limit. Forecasts use the same reference. In the first live run (Pune, 1 am), free-flow speeds were 21–53 km/h on 40–80 km/h roads, so judging by the limit labelled empty roads as congested.
 - **Estimated fields:** TomTom gives no vehicle counts or occupancy, so both are estimated from the drop below `freeFlowSpeed`. The estimate uses the same relation the simulator and seed use. Replace it with camera counts when available.
 - **Failures:**
   - A segment whose request fails, or whose `confidence` is below `TOMTOM_MIN_CONFIDENCE`, is skipped for that tick. Nothing is invented.
