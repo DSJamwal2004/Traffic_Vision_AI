@@ -1,9 +1,16 @@
 import { useEffect, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import 'maplibre-gl/dist/maplibre-gl.css';
+// MapLibre v6 derives its worker URL from import.meta.url at runtime, which the
+// bundler cannot see, so a production build ships without the worker (the
+// request then falls through to index.html and the map stays blank). Let Vite
+// bundle the worker together with the shared chunk it imports.
+import maplibreWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?worker&url';
 import type { HeatmapItemRead, CameraRead } from '../../../api/models';
 import { AlertCircle } from 'lucide-react';
 import { CONGESTION_COLOR, CONGESTION_LABEL, CONGESTION_LEVELS, congestionColor } from '../congestion';
+
+maplibregl.setWorkerUrl(maplibreWorkerUrl);
 
 export interface BaseMapProps {
   heatmapData?: HeatmapItemRead[];
