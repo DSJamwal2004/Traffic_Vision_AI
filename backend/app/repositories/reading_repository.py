@@ -126,7 +126,12 @@ class ReadingRepository:
         """
         Calculates hourly averages of vehicle_count and average_speed_kmh.
         """
-        hour_expr = func.date_trunc('hour', TrafficReading.recorded_at).label('hour_bucket')
+        # date_trunc on a timestamptz truncates in the *session* time zone: on a
+        # server set to IST (UTC+05:30) "hours" would start at :30 UTC. Truncate
+        # in UTC and convert back, so buckets are UTC hours on any server.
+        hour_expr = func.timezone(
+            'UTC', func.date_trunc('hour', func.timezone('UTC', TrafficReading.recorded_at))
+        ).label('hour_bucket')
         
         stmt = select(
             hour_expr,

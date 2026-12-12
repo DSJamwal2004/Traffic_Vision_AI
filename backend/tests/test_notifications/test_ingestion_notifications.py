@@ -77,7 +77,8 @@ async def _count(db: AsyncSession, model) -> int:
 
 async def test_fk_enforcement_is_active(fk_test_db: AsyncSession) -> None:
     """Sanity check: the fixture really enforces foreign keys."""
-    assert (await fk_test_db.execute(text("PRAGMA foreign_keys"))).scalar_one() == 1
+    if fk_test_db.bind.dialect.name == "sqlite":  # PostgreSQL always enforces them
+        assert (await fk_test_db.execute(text("PRAGMA foreign_keys"))).scalar_one() == 1
     seg_id = await _segment(fk_test_db)
     alert = Alert(
         segment_id=seg_id, title="t", alert_type=AlertType.CONGESTION,

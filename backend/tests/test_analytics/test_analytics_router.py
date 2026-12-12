@@ -52,7 +52,10 @@ async def test_get_congestion_heatmap(client: AsyncClient, test_db, public_user)
         speed_limit_kmh=60,
     )
     test_db.add(segment)
-    
+    # Insert the segment first: no ORM relationship orders these two inserts,
+    # and PostgreSQL enforces traffic_readings.segment_id -> traffic_segments.
+    await test_db.flush()
+
     # 2. Create a reading for it
     reading = TrafficReading(
         segment_id=seg_id,

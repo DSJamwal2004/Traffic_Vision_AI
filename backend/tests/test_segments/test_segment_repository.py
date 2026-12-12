@@ -7,6 +7,7 @@ from datetime import UTC, datetime
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.camera import CameraStatus, TrafficCamera
 from app.models.segment import SegmentStatus, TrafficSegment
 from app.repositories.segment_repository import SegmentRepository
 
@@ -130,9 +131,15 @@ async def test_get_all_filters_by_status(test_db: AsyncSession) -> None:
 @pytest.mark.asyncio
 async def test_get_all_filters_by_camera_id(test_db: AsyncSession) -> None:
     repo = SegmentRepository(test_db)
-    cam_id_1 = uuid.uuid4()
-    cam_id_2 = uuid.uuid4()
-    
+    # Real cameras: PostgreSQL enforces traffic_segments.camera_id -> traffic_cameras.
+    cameras = [
+        TrafficCamera(name=f"Cam {i}", location_name="Test", latitude=28.6, longitude=77.2, status=CameraStatus.ACTIVE)
+        for i in (1, 2)
+    ]
+    test_db.add_all(cameras)
+    await test_db.flush()
+    cam_id_1, cam_id_2 = cameras[0].id, cameras[1].id
+
     seg1 = await make_segment(repo, name="Seg 1", camera_id=cam_id_1)
     seg2 = await make_segment(repo, name="Seg 2", camera_id=cam_id_2)
     
