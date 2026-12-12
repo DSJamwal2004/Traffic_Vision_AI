@@ -1,0 +1,6 @@
+# Shell scripts and container files run on Linux: keep LF line endings on
+# every checkout (a Windows checkout with core.autocrlf would otherwise turn
+# "#!/bin/sh" into "#!/bin/sh\r" and the backend container would not start).
+*.sh text eol=lf
+Dockerfile text eol=lf
+*.dockerfile text eol=lf

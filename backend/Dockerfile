@@ -33,7 +33,10 @@ COPY backend/scripts/ scripts/
 COPY ml/artifacts/ /app/ml/artifacts/
 
 # Create non-root user and set permissions
+# (sed: a checkout on Windows can give the script CRLF line endings, and
+# "#!/bin/sh\r" makes the container fail with "no such file or directory")
 RUN useradd -m -u 1001 appuser && \
+    sed -i 's/\r$//' entrypoint.sh && \
     chmod +x entrypoint.sh && \
     chown -R appuser:appuser /app
 
